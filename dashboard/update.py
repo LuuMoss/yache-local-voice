@@ -231,7 +231,11 @@ def apply_status() -> dict:
         return dict(_state)
     disk = _read_state_disk()
     if disk and disk.get("state") in ("done", "error") and int(disk.get("updated", 0)) >= int(_state.get("updated", 0)):
-        return {**disk}
+        # A replayed "done" must match what is installed NOW: a success
+        # record from an older version must not masquerade as this run's
+        # verdict after a gateway restart.
+        if disk.get("state") != "done" or disk.get("tag") == _current_version():
+            return {**disk}
     return dict(_state)
 
 
@@ -412,6 +416,11 @@ def _apply_worker(lang: str) -> None:
                 return
         changed, deferred = _install_from(top)
         shutil.rmtree(tmp, ignore_errors=True)
+        # Drop the 300 s check verdict NOW: it still carries the pre-update
+        # ``current``, so a panel opened right after a perfectly successful
+        # install would replay the old version and cry "update available"
+        # for up to five minutes (0.1.4 field report, 2026-11-29).
+        _check_cache.clear()
         _set_state(state="done", percent=100, tag=tag,
                    changed=len(changed), deferred=deferred)
     except Exception as exc:  # never take the gateway down

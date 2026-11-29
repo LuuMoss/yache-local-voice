@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.1.5 — updater polish (2026-11-29)
+
+**No more false alarm right after a successful update.**
+
+- A finished install used to leave the panel's version verdict (cached up
+  to 5 minutes to spare the network) untouched, so reopening the panel
+  right away replayed the OLD version number and offered the very update
+  you had just installed — a perfectly real update looked fake for a few
+  minutes. The verdict cache is now dropped the moment the new files land;
+  the panel reads "up to date" immediately.
+- The guidance after an update now says **restart the gateway** (Command
+  Center → Restart gateway) instead of "fully quit and reopen the app".
+  Restarting the desktop app alone does not restart the gateway process
+  that actually runs this plugin, so the new code never loaded on the
+  first try — many users restarted twice before it clicked.
+- After a gateway restart, the persisted "done" record is replayed only
+  when its version matches what is installed now; an old success record
+  can no longer masquerade as the current run's verdict.
+
+Purely updater ergonomics: no config, model or voice data moves.
+
 ## 0.1.4 — CUDA back-end registration fix (2026-11-29)
 
 **The accelerator you already downloaded is now loaded deterministically.**
