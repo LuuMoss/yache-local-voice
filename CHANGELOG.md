@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.1.4 — CUDA back-end registration fix (2026-11-29)
+
+**The accelerator you already downloaded is now loaded deterministically.**
+
+- The engine's dependency preload list omitted `ggml-cuda.dll` on Windows, so
+  the CUDA back-end in the accelerator pack was only ever picked up through
+  implicit sibling-directory discovery — it happened to work, but nothing
+  pinned it. The CUDA path is now registered explicitly, exactly like the
+  Linux build already did.
+- Purely a correctness hardening: the CPU-only and CUDA paths are unchanged,
+  and a machine that has not installed the accelerator pack simply skips the
+  now-listed name. No config, model or voice data moves.
+
 ## 0.1.3 — online updater (2026-11-23)
 
 **Update yourself from the panel — no browser, no reinstall.**

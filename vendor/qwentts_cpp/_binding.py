@@ -384,7 +384,11 @@ def _library_names() -> Sequence[str]:
 
 def _dependency_names() -> Sequence[str]:
     if sys.platform == "win32":
-        return ("ggml-base.dll", "ggml-cpu.dll", "ggml.dll")
+        # ggml-cuda.dll is the CUDA back-end shipped by the accelerator pack.
+        # It sits next to qwen.dll like every other back-end .dll, so the CUDA
+        # device is never left to implicit sibling discovery: preload it
+        # explicitly (missing names are skipped below), matching the Linux list.
+        return ("ggml-base.dll", "ggml-cpu.dll", "ggml-cuda.dll", "ggml.dll")
     if sys.platform == "darwin":
         return ("libggml-base.dylib", "libggml-cpu.dylib", "libggml.dylib")
     return (
