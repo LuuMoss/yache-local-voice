@@ -1262,7 +1262,8 @@ def _lib_view() -> Dict[str, Any]:
         "default": str(reg.get("default") or ""),
         "saved_voice": saved_voice,
         "saved_tts": {"quant": str(saved_tts.get("quant") or "auto"),
-                      "device": str(saved_tts.get("device") or "auto")},
+                      "device": str(saved_tts.get("device") or "auto"),
+                      "skip_english": _p.skip_english_enabled()},
         "voices_dir": str(_p.voices_dir()),
         "active_dir": {
             "path": "" if fresh else str(base),
@@ -1380,6 +1381,27 @@ def voice_preview(payload: _VoiceIn) -> Dict[str, Any]:
     return {"ok": True, "seconds": res.get("seconds"),
             "elapsed": res.get("elapsed"), "wav_b64": res.get("wav_b64"),
             "library": lib}
+
+
+class _SkipEnglishIn(BaseModel):
+    skip_english: bool
+
+
+@router.post("/tts/skip-english")
+def set_skip_english(payload: _SkipEnglishIn) -> Dict[str, Any]:
+    """Persist the Chinese-only reply mode flag (owner-approved
+    2026-12-12). Top-level key on purpose: /voice/tts rewrites the "tts"
+    section wholesale, so a flag stored inside it would be wiped by the
+    next quant/device save.
+
+    No verification probe: the flag only changes text preparation (the
+    zh_reply middleware rule + worker.strip_english net), never the audio
+    path, so saving it is instant and safe.
+    """
+    data = _p.load_data() or {}
+    data["skip_english"] = bool(payload.skip_english)
+    _p.save_data(data)
+    return {"ok": True, "skip_english": data["skip_english"]}
 
 
 @router.post("/voice/save")

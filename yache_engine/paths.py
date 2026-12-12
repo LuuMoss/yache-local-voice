@@ -383,6 +383,19 @@ def wake_gate_enabled() -> bool:
     return isinstance(v, bool) and v
 
 
+def skip_english_enabled() -> bool:
+    """True only when yache-voice.json carries an explicit "skip_english":
+    true — absent/false/unknown all read as off (照念, the shipped
+    internationalization behavior). Owner-approved 2026-12-12: when ON the
+    zh_reply middleware injects a pure-Chinese reply rule per turn, and
+    worker.strip_english() nets leaked Latin script on the TTS side."""
+    try:
+        v = (load_data() or {}).get("skip_english")
+        return v is True
+    except Exception:
+        return False
+
+
 # ---------------------------------------------------------------------------
 # STT worker interpreter (the ASR model lives OUTSIDE the gateway process)
 # ---------------------------------------------------------------------------

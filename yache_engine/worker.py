@@ -282,6 +282,283 @@ def _scan_cached(mdir):
     return r
 
 
+# ---------------------------------------------------------------------------
+# Chinese-only reply safety net (owner-approved 2026-12-12, switch:
+# yache-voice.json "skip_english"). The generation side (zh_reply
+# middleware) already asks the model for pure Chinese; this is the TTS-side
+# net for the odd leak: strip URLs, paths, file names and Latin word runs,
+# keep CJK / digits / CJK punctuation. Empty results are caught by the
+# callers' existing empty checks. Digits survive on purpose: the
+# normalize_* chain above already handled CJK-adjacent numbers, and the
+# engine reads bare digits fine in either language.
+# ---------------------------------------------------------------------------
+
+_ZH_STRIP_URL = re.compile(r"(?:https?://|www\.)\S+", re.IGNORECASE)
+_ZH_STRIP_PATH = re.compile(
+    r"[^\s\uff0c\u3002\uff1b\uff1a\u3001\uff01\uff1f\u2026\uff08\uff09\u300a\u300b\"'\u201c\u201d\u2018\u2019]*[\\/][^\s\uff0c\u3002\uff1b\uff1a\u3001\uff01\uff1f\u2026\uff08\uff09\u300a\u300b\"'\u201c\u201d\u2018\u2019]*")
+_ZH_STRIP_FILE = re.compile(r"[A-Za-z][A-Za-z0-9_\-]*\.[A-Za-z][A-Za-z0-9_\-]*")
+_ZH_STRIP_WORD = re.compile(r"[A-Za-z][A-Za-z0-9'\u2019\-]*")
+_ZH_EMPTY_BRACKETS = re.compile(
+    r"[\uff08(\[\{\u3010\u300a][\s\uff0c\u3001\u00b7\u2026\-]*[)\uff09\]}\u3011\u300b]")
+_ZH_DUP_PUNCT = re.compile(
+    r"([\uff0c\u3002\uff1b\uff1a\u3001\uff01\uff1f\u2026])[\uff0c\u3002\uff1b\uff1a\u3001\uff01\uff1f\u2026\s]*\1")
+
+
+def strip_english(text):
+    """Remove Latin-script speech from text (Chinese-only mode net).
+
+    Order matters: URLs/paths first (they carry slashes and dots), then
+    file names with extensions, then bare word runs. Cleanup collapses the
+    punctuation holes the removals leave behind. CJK, digits and CJK
+    punctuation survive untouched.
+    """
+    out = _ZH_STRIP_URL.sub(" ", text or "")
+    out = _ZH_STRIP_PATH.sub(" ", out)
+    out = _ZH_STRIP_FILE.sub(" ", out)
+    out = _ZH_STRIP_WORD.sub(" ", out)
+    out = _ZH_EMPTY_BRACKETS.sub("", out)
+    out = re.sub(r"[ \t]{2,}", " ", out)
+    out = _ZH_DUP_PUNCT.sub(r"\1", out)
+    return out.strip()
+
+
+# 多音字纠音（196 条，承自小米 OmniVoice 时代主人逐条纠正的库；载体从
+# 「大写拼音+调号」换成 Qwen3-TTS 实测认的「小写带调拼音」——12-10 E:\tmp\poly_probe
+# 实测：大写 CHONG2 被当字母念（时长 +56%），小写 chóng 正常）。
+# 顺序敏感：必须排在 normalize_numbers 之后——数字归一化会造出「三十八行」这类词，
+# 先成形再纠音。表内长词在前、单字兜底在后（自上而下 replace）。
+# ---------------------------------------------------------------------------
+
+# 12-12 原样移植到 Hermes 端 worker.py（DSH dsh_worker.py 仍是母本，
+# 两边同步改；插入位置=strip_english 门闸之后，见各合成链）。
+_POLYPHONES = [
+        ("三十八行", "三十八háng"),
+        ("长上下文", "cháng上下文"),
+        ("代码行", "代码háng"),
+        ("第三行", "第三háng"),
+        ("第二行", "第二háng"),
+        ("长任务", "cháng任务"),
+        ("长文件", "cháng文件"),
+        ("长直", "cháng直"),
+        ("一行", "一háng"),
+        ("三行", "三háng"),
+        ("两行", "两háng"),
+        ("进行", "进xíng"),
+        ("并行", "并xíng"),
+        ("行为", "xíng为"),
+        ("行动", "xíng动"),
+        ("重估", "chóng估"),
+        ("重做", "chóng做"),
+        ("重写", "chóng写"),
+        ("重放", "chóng放"),
+        ("重来", "chóng来"),
+        ("重构", "chóng构"),
+        ("重样", "chóng样"),
+        ("重算", "chóng算"),
+        ("重编译", "chóng编译"),
+        ("重编", "chóng编"),
+        # 重装二声只保留具体组合(重装系统/重装软件等,见下方"重装"区);
+        # 裸"重装"(军事重装旅/重装合成旅)须落到 ZHONG4 四声兜底, 故不在此加裸"重装"
+        ("重核", "chóng核"),
+        ("重试", "chóng试"),
+        ("重跑", "chóng跑"),
+        ("重拉", "chóng拉"),
+        ("这行", "这háng"),
+        # 口语里"行"读 xíng(可以/能干/动作)的常用短语,须排在通用"行→HANG2"之前优先匹配;
+        # 写法:把"行"字本身替换成 XING2(别保留裸"行"字,否则被通用规则二次读成 háng)
+        ("行不行", "xíng不xíng"),
+        ("就行", "就xíng"),
+        ("不行", "不xíng"),
+        ("得行", "得xíng"),
+        ("都行", "都xíng"),
+        ("行吧", "xíng吧"),
+        ("行吗", "xíng吗"),
+        ("不太行", "不太xíng"),  # 09-21 主人纠正: 不太行(=不太可以)的"行"=xíng二声
+        ("行不", "xíng不"),  # 09-30 主人纠正: "行不?"(=行不行,可以/能干)的"行"=xíng二声
+        # 补充(09-17 主人纠正): 去重=chóng、运行=xíng; 须排在通用"行→HANG2"兜底之前
+        ("去重", "去chóng"),
+        ("运行", "运xíng"),
+        # 补充(09-18 主人纠正): 上行/下行=xíng(股市涨跌方向), 须排在通用"行→HANG2"兜底之前
+        ("上行", "上xíng"),
+        ("下行", "下xíng"),
+        # 补充(09-20 主人纠正): 可行/执行=xíng(可行性/执行=动作义), 须排在通用"行→HANG2"兜底之前
+        ("可行", "可xíng"),
+        ("执行", "执xíng"),
+        # 补充(09-20 排查高频多音字,OmniVoice 易错):
+        #   应用=应yìng四声 / 处理=处chǔ三声 / 调试·调整·调节=调tiáo二声
+        #   更新·更换=更gēng一声 / 间隔=间jiàn四声
+        ("应用", "yìng用"),
+        ("处理", "chǔ理"),
+        ("调试", "tiáo试"),
+        ("调整", "tiáo整"),
+        ("调节", "tiáo节"),
+        ("更新", "gēng新"),
+        ("更换", "gēng换"),
+        ("间隔", "jiàn隔"),
+        ("重新", "chóng新"),
+        ("重建", "chóng建"),  # 09-21 主人纠正: 重建(再建一次)=chóng二声
+        ("重测", "chóng测"),  # 09-21 主人纠正: 重测(再测一次)=chóng二声
+        ("重组", "chóng组"),  # 09-22 主人纠正: 重组(重新组合)=chóng二声
+        ("重启", "chóng启"),
+        ("重编译", "chóng编译"),  # 09-22 主人纠正: 重编译(再编译一次)=chóng二声
+        ("重下", "chóng下"),  # 09-22 主人纠正: 重下(重新下载)=chóng二声
+        ("重进", "chóng进"),
+        ("重考", "chóng考"),
+        ("重庆", "chóng庆"),
+        ("重温", "chóng温"),
+        ("重燃", "chóng燃"),
+        ("重头", "chóng头"),
+        ("重配", "chóng配"),
+        ("重拍", "chóng拍"),
+        ("重安", "chóng安"),
+        ("重生", "chóng生"),
+        ("重设", "chóng设"),
+        ("重叠", "chóng叠"),
+        ("双重", "双chóng"),
+        ("多重", "多chóng"),
+        ("重读", "chóng读"),
+        ("重返", "chóng返"),
+        ("重逢", "chóng逢"),
+        ("重合", "chóng合"),
+        ("重回", "chóng回"),
+        ("重了", "chóng了"),
+        ("重练", "chóng练"),
+        ("重置", "chóng置"),
+        ("重弄", "chóng弄"),
+        ("重名", "chóng名"),
+        ("重买", "chóng买"),
+        ("重播", "chóng播"),
+        ("重报", "chóng报"),
+
+        ("重复", "chóng复"),
+        ("调研", "diào研"),
+        # 量: 成交量/放量/量能/缩量 = liàng四声(股票高频,OmniVoice 易读 liáng);
+        # 播报里 liáng(测量/量体温)极少, 单字兜底安全
+        ("量", "liàng"),
+        # 重装: 词级歧义——"重装系统/重装软件"(重新安装)= chóng二声, 须排在单字兜底之前;
+        # 军事"重装旅/重装合成旅"等无专门条目 → 落到下面"重"ZHONG4兜底 = 四声, 正确
+        ("重装系统", "chóng装系统"),
+        ("重装软件", "chóng装软件"),
+        ("重装驱动", "chóng装驱动"),
+        ("重装电脑", "chóng装电脑"),
+        # 09-23 主人纠正: 军事"重装旅/重装合成旅"=重型装备旅, "重"读 zhòng四声,
+        # 必须排在裸"重装"二声之前(顺序replace长词先吃), 否则被裸"重装"吃成二声。
+        ("重装合成旅", "zhòng装合成旅"),
+        ("重装旅", "zhòng装旅"),
+        # 09-23 主人纠正: 裸"重装/重抓/重定向"读 chóng二声(重新安装/重新抓取/重新定向),
+        # 编程/股票语境里"重装"几乎都是 reinstall。
+        ("重装", "chóng装"),
+        ("重抓", "chóng抓"),
+        ("重定向", "chóng定向"),
+        # 重: zhòng 四声 = 重要/重量/严重/尊重/重装部队 (OmniVoice 易误读 zhǒng 三声)
+        ("重发", "chóng发"),
+        ("重连", "chóng连"),
+        ("重开", "chóng开"),
+        # 补充(09-21 主人纠正): 重开=chóng二声(重新开启)
+        ("重载", "chóng载"),
+        # ===== 09-22 主人补充: "行/形/刑"读 xing 二声的常见词(91个) =====
+        ("穿行", "穿xíng"),
+        ("践行", "践xíng"),
+        ("实行", "实xíng"),
+        ("试行", "试xíng"),
+        ("施行", "施xíng"),
+        ("直行", "直xíng"),
+        ("之行", "之xíng"),
+        ("无形", "无xíng"),
+        ("强行", "强xíng"),
+        ("情形", "情xíng"),
+        ("恶行", "恶xíng"),
+        ("同行", "同xíng"),
+        ("通行", "通xíng"),
+        ("推行", "推xíng"),
+        ("也行", "也xíng"),
+        ("隐形", "隐xíng"),
+        ("圆形", "圆xíng"),
+        ("我行", "我xíng"),
+        ("平行", "平xíng"),
+        ("品行", "品xíng"),
+        ("爬行", "爬xíng"),
+        ("阿行", "阿xíng"),
+        ("飞行", "飞xíng"),
+        ("发型", "发xíng"),
+        ("方形", "方xíng"),
+        ("发行", "发xíng"),
+        ("放行", "放xíng"),
+        ("风行", "风xíng"),
+        ("奉行", "奉xíng"),
+        ("更行", "更xíng"),
+        ("还行", "还xíng"),
+        ("弧形", "弧xíng"),
+        ("环形", "环xíng"),
+        ("航行", "航xíng"),
+        ("横行", "横xíng"),
+        ("举行", "举xíng"),
+        ("矩形", "矩xíng"),
+        ("畸形", "畸xíng"),
+        ("看行", "看xíng"),
+        ("开行", "开xíng"),
+        ("廓形", "廓xíng"),
+        ("苦行", "苦xíng"),
+        ("快行", "快xíng"),
+        ("刊行", "刊xíng"),
+        ("流行", "流xíng"),
+        ("旅行", "旅xíng"),
+        ("履行", "履xíng"),
+        ("另行", "另xíng"),
+        ("例行", "例xíng"),
+        ("力行", "力xíng"),
+        ("乐行", "乐xíng"),
+        ("陆行", "陆xíng"),
+        ("龙行", "龙xíng"),
+        ("立行", "立xíng"),
+        ("厉行", "厉xíng"),
+        ("朗行", "朗xíng"),
+        ("侣行", "侣xíng"),
+        ("真行", "真xíng"),
+        ("罪行", "罪xíng"),
+        ("暂行", "暂xíng"),
+        ("再行", "再xíng"),
+        ("字形", "字xíng"),
+        ("智行", "智xíng"),
+        ("知行", "知xíng"),
+        ("现行", "现xíng"),
+        ("先行", "先xíng"),
+        ("限行", "限xíng"),
+        ("修行", "修xíng"),
+        ("行行", "xíngxíng"),
+        ("行星", "xíng星"),
+        ("西行", "西xíng"),
+        ("行刑", "xíngxíng"),
+        ("才行", "才xíng"),
+        ("出行", "出xíng"),
+        ("成行", "成xíng"),
+        ("操行", "操xíng"),
+        ("畅行", "畅xíng"),
+        ("串行", "串xíng"),
+        ("步行", "步xíng"),
+        ("必行", "必xíng"),
+        ("北行", "北xíng"),
+        ("暴行", "暴xíng"),
+        ("跛行", "跛xíng"),
+        ("你行", "你xíng"),
+        ("能行", "能xíng"),
+        ("逆行", "逆xíng"),
+        ("难行", "难xíng"),
+        ("拟行", "拟xíng"),
+        ("年行", "年xíng"),
+        ("慢行", "慢xíng"),
+        ("迷行", "迷xíng"),
+        ("行", "háng"),
+        ("重", "zhòng"),  # 09-23: 裸"重"兜底四声(重要/重量/严重/重装旅); 二声组合词已在上方
+]
+
+
+def normalize_polyphones(text):
+    for _w, _p in _POLYPHONES:
+        text = text.replace(_w, _p)
+    return text
+
+
 def _load_spec():
     """Build the voice spec for this process. VA_VOICE_JSON (panel draft)
     wins; otherwise QWEN3_TTS_VOICE -> voices/registry.json entry, else the
@@ -446,7 +723,16 @@ def _get_model(spec=None):
     if _CPU_STICKY or device == "cpu":
         backend = "cpu"
     elif device == "cuda":
-        backend = "cuda"
+        # Hard gate (2026-12-12, owner-approved; DSH parity): this
+        # short-circuit skips resolve_backend() -- and with it the CUDA-DLL
+        # guard -- so a pinned device without the accelerator pack used to
+        # die with "no GGML backend available" (the 12-12 .venv incident).
+        # Verify the runtime DLLs here too; degrade to CPU + log instead.
+        backend = "cuda" if _cuda_runtime_present() else "cpu"
+        if backend == "cpu":
+            print("[yache-voice] hard gate: device=cuda pinned but CUDA"
+                  " runtime DLLs missing -> CPU (install the GPU pack)",
+                  file=sys.stderr, flush=True)
     else:
         backend = resolve_backend()
     key = (talker, tokenizer, backend)
@@ -462,6 +748,25 @@ def _get_model(spec=None):
             _dll_dir = str(_p.dll_search_dir())
             if os.path.isdir(_dll_dir):
                 os.add_dll_directory(_dll_dir)
+            # Release-layout CUDA wiring (2026-12-12, owner-approved plan A):
+            # the vendored qwentts_cpp ships the CPU build of qwen.dll (no
+            # ggml-cuda in its lib/), while the accelerator pack carries the
+            # -DGGML_CUDA=ON build. _binding.find_library() honours
+            # QWENTTS_CPP_LIBRARY ahead of the package lib dir, so point it at
+            # the pack's qwen.dll when the backend is CUDA. Without this the
+            # venv-less path dies with GGML_BACKEND=CUDA0 -> "no GGML backend
+            # available" (measured 2026-12-12: vendor dll fails, pack dll
+            # synthesizes). An explicit QWENTTS_CPP_LIBRARY in the environment
+            # always wins -- that stays the manual escape hatch.
+            if backend == "cuda" and not os.environ.get("QWENTTS_CPP_LIBRARY", "").strip():
+                try:
+                    _pack_qwen = _p.dll_search_dir() / "qwen.dll"
+                    if _pack_qwen.is_file():
+                        os.environ["QWENTTS_CPP_LIBRARY"] = str(_pack_qwen)
+                        print(f"[yache-voice] engine dll -> cuda pack: {_pack_qwen}",
+                              file=sys.stderr, flush=True)
+                except OSError:
+                    pass
             from faster_qwen3_tts import FasterQwen3TTS
             if backend == "cpu":
                 os.environ["GGML_BACKEND"] = "CPU"
@@ -637,6 +942,21 @@ def cuda_free_mib():
     return None
 
 
+def _cuda_runtime_present() -> bool:
+    """True when the CUDA runtime DLLs are physically present (the GPU
+    accelerator pack is installed). Single source of truth for the hard
+    gate -- called from BOTH resolve_backend()'s guard and _get_model()'s
+    pinned-cuda branch (2026-12-12: that short-circuit used to skip the
+    guard, so a pinned device without the pack died with "no GGML backend
+    available" instead of degrading to CPU)."""
+    try:
+        dll_dir = _p.dll_search_dir()
+        return ((dll_dir / "ggml-cuda.dll").is_file()
+                and (dll_dir / "cublas64_12.dll").is_file())
+    except OSError:
+        return False
+
+
 def resolve_backend():
     """Decide which ggml backend an auto-device load should use.
 
@@ -659,13 +979,7 @@ def resolve_backend():
     # Hard guard first: without the CUDA DLLs (GPU accelerator pack not
     # installed) every path, even an explicit VA_TTS_BACKEND=cuda, must pin
     # to the CPU backend — one safe path beats a crash or a silent crawl.
-    try:
-        dll_dir = _p.dll_search_dir()
-        has_cuda = ((dll_dir / "ggml-cuda.dll").is_file()
-                    and (dll_dir / "cublas64_12.dll").is_file())
-    except OSError:
-        has_cuda = False
-    if not has_cuda:
+    if not _cuda_runtime_present():
         return "cpu"
     forced = os.environ.get("VA_TTS_BACKEND", "").strip().lower()
     if forced == "cpu":
@@ -752,19 +1066,56 @@ def _gen_sentence(M, spec, sent, quant=None):
     return result[0][0], result[1]
 
 
+# 2026-12-12 (owner-approved fix 3): only GPU resource/availability errors
+# earn the sticky-CPU flip. Markers cover engine OOM (ggml_cuda_alloc /
+# cudaErrorMemoryAllocation / std::bad_alloc), CUDA driver errors, and
+# backend-init failures ("no GGML backend available"). Anything else -- file
+# locks, model bugs -- re-raises without downgrading the process backend for
+# its whole lifetime (the old blanket catch flipped on every exception).
+_GPU_FAIL_MARKERS = (
+    "out of memory",
+    "cuda",
+    "alloc",
+    "no ggml backend",
+    "backend_init failed",
+)
+
+
+def _is_gpu_failure(exc):
+    """True only for GPU resource/availability errors (see _GPU_FAIL_MARKERS)."""
+    if isinstance(exc, MemoryError):
+        return True
+    msg = str(exc).lower()
+    return any(m in msg for m in _GPU_FAIL_MARKERS)
+
+
 def _gen_with_fallback(spec, sent):
-    """One sentence with the design-doc §4 ladder: any engine-side failure
-    retries once on the CPU backend and sticks there for this process (no
-    flapping); CPU failure or data errors re-raise the original."""
+    """One sentence with the design-doc §4 ladder: engine-side failures retry
+    once on the CPU backend and stick there for this process (no flapping);
+    CPU failure or data errors re-raise the original.
+
+    2026-12-12 (owner-approved fixes 2+3, DSH parity):
+    - model LOAD moved inside the try: a load-time failure (CUDA OOM in
+      from_pretrained, WDDM page-in failure) used to escape the ladder
+      entirely -- the call sat above the try -- killing the sentence with
+      no CPU retry (DSH keeps get_model inside gen_sentence; Hermes was the
+      asymmetric one).
+    - the sticky flip is gated on _is_gpu_failure(exc): transient non-GPU
+      errors (file locks, engine bugs) re-raise without poisoning the
+      backend choice for the process lifetime.
+    - ``_LAST_BACKEND or ""`` treats "never loaded" (None) as non-CPU, so
+      a first-load GPU failure also earns the ladder.
+    """
     global _CPU_STICKY
     for attempt in (1, 2):
-        M, quant = _get_model(spec)
         try:
+            M, quant = _get_model(spec)
             return _gen_sentence(M, spec, sent, quant)
         except ValueError:
             raise                    # spec/data problems: retry changes nothing
         except Exception as exc:
-            if attempt == 1 and _LAST_BACKEND and _LAST_BACKEND != "cpu":
+            if (attempt == 1 and (_LAST_BACKEND or "") != "cpu"
+                    and _is_gpu_failure(exc)):
                 _CPU_STICKY = True
                 with _model_lock:
                     _release_model_locked()
@@ -816,6 +1167,10 @@ def synthesize(text: str) -> None:
     text = normalize_times(text)
     text = normalize_units(text)
     text = normalize_numbers(text)
+
+    if _p.skip_english_enabled():
+        text = strip_english(text)
+    text = normalize_polyphones(text)
 
     if not text:
         print(f"[yache-voice] empty text, skip")
@@ -951,6 +1306,9 @@ def _server_loop():
         text = normalize_times(text)
         text = normalize_units(text)
         text = normalize_numbers(text)
+        if _p.skip_english_enabled():
+            text = strip_english(text)
+        text = normalize_polyphones(text)
 
         if not text:
             print(json.dumps({"type": "done", "id": req_id}), flush=True)
@@ -1024,6 +1382,9 @@ def _preview_loop():
         spec = _load_spec()
         text = normalize_numbers(normalize_units(normalize_times(
             normalize_symbols(text))))
+        if _p.skip_english_enabled():
+            text = strip_english(text)
+        text = normalize_polyphones(text)
         t0 = time.time()
         audio, sr = _gen_guarded(spec, text)
         audio = _trim_leading_silence(audio, sr)

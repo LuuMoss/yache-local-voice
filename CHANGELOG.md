@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.1.6 — reliability hardening + Chinese-only read-aloud (2026-12-12)
+
+### Added
+- **Chinese-only read-aloud mode (new toggle)**: a "reply body language" dropdown in the TTS settings. Choose Chinese-only and every reply is filtered to pure Chinese before synthesis (URLs, paths and stray English words are stripped), and an llm_request middleware additionally instructs the model to answer in Chinese. Toggle in the panel or via POST /tts/skip-english; the default keeps the old read-as-is behavior.
+- **Polyphonic-character correction table (196 entries)**: always-on tone-marked pinyin normalization across all three synthesis paths, applied after the language filter so annotations are not stripped.
+
+### Fixed
+- **Soundfile vendored into the package**: `vendor/soundfile.py` + `vendor/_soundfile.py` + `vendor/_soundfile_data/` ship with the plugin — read-aloud no longer dies with `No module named 'soundfile'` when the host Python environment lacks it (e.g. after removing the standalone tts-lab venv).
+- **CUDA engine auto-wiring**: with `device: cuda` and no explicit `QWENTTS_CPP_LIBRARY`, the worker now points the engine at the CUDA `qwen.dll` of the installed acceleration pack — fixes `no GGML backend available` on release-layout installs. An explicitly set environment variable still wins (manual escape hatch).
+- **VRAM gate can no longer be bypassed**: pinning `device: cuda` used to skip the free-VRAM pre-check entirely. A single source of truth (`_cuda_runtime_present()`) now gates both paths; when the CUDA runtime DLLs are missing, synthesis honestly falls back to CPU instead of failing at load.
+- **Model loading moved inside the guard**: a load-time OOM used to escape the fallback ladder and drop the sentence; it now retries on CPU like any synthesis failure.
+- **Only GPU failures stick the CPU switch**: transient errors (file locks etc.) used to pin the process to CPU forever; now only VRAM/backend-availability errors (`_GPU_FAIL_MARKERS`) trigger the sticky switch, everything else propagates.
+
+Field note (2026-12-12 noise + skipped sentences): a VRAM-headroom collapse — the Q8_0 read-aloud engine needs ~3.1 GB while only ~2 GB was free, Windows paged the weights out and frame decoding slowed ~20x. The Q4_K_M tier fits the same headroom (measured 3.35 ms/frame); the three fixes above make such a collapse degrade cleanly instead of glitching.
+
 ## 0.1.5 — updater polish (2026-11-29)
 
 **No more false alarm right after a successful update.**

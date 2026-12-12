@@ -357,6 +357,10 @@ wiz_uninstalled: 'CUDA 引擎已卸载——需要时点下方按钮随时装回
       d_cpu: 'CPU',
       tts_quant: '量化档位',
       tts_device: '计算后端',
+      tts_reply_lang: '回复正文语言',
+      tts_reply_read: '默认照念（维持系统回复模式）',
+      tts_reply_zh: '只出中文（气泡与念读一致）',
+      tts_reply_tip: '开启后模型直接写纯中文正文：无英文单词、代码块、路径命令，念读与气泡完全一致；要真代码时拨回默认。',
       tts_save: '保存合成配置',
       tts_saving: '验证中…（用新档位真实合成一次）',
       tts_dirty_tip: '变更尚未保存：点左边按钮保存并验证。',
@@ -663,6 +667,10 @@ wiz_uninstalled: 'CUDA engine uninstalled — re-install it anytime with the but
       d_cpu: 'CPU',
       tts_quant: 'Quantization',
       tts_device: 'Compute backend',
+      tts_reply_lang: 'Reply language',
+      tts_reply_read: 'Read as-is (system default)',
+      tts_reply_zh: 'Chinese only (bubble matches speech)',
+      tts_reply_tip: 'ON: the model writes pure Chinese — no English words, code blocks, paths or commands — so bubble and read-aloud always match. Flip back to default when you need real code.',
       tts_save: 'Save synthesis config',
       tts_saving: 'Verifying… (one real synthesis at the new tier)',
       tts_dirty_tip: 'Changes not saved yet — press the button on the left to save and verify.',
@@ -1254,6 +1262,7 @@ function ModalShell({ t, title, onClose, children }) {
 function TtsBody({ ctx, t, st, lib, refreshLib }) {
   const [quant, setQuant] = useState('auto');
   const [device, setDevice] = useState('auto');
+  const [skipEn, setSkipEn] = useState(false);
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [noteOk, setNoteOk] = useState(null);
@@ -1263,9 +1272,11 @@ function TtsBody({ ctx, t, st, lib, refreshLib }) {
     seeded.current = true;
     setQuant(String(lib.saved_tts.quant || 'auto'));
     setDevice(String(lib.saved_tts.device || 'auto'));
+    setSkipEn(!!(lib.saved_tts || {}).skip_english);
   }, [lib]);
   const dirty = !!lib && (quant !== String((lib.saved_tts || {}).quant || 'auto')
-    || device !== String((lib.saved_tts || {}).device || 'auto'));
+    || device !== String((lib.saved_tts || {}).device || 'auto')
+    || skipEn !== !!((lib.saved_tts || {}).skip_english));
   const rec = lib && lib.recommend;
   const missing = lib ? Object.entries(lib.scan || {})
     .filter(([, v]) => !(v && v.present)).map(([k]) => k) : [];
@@ -1320,6 +1331,12 @@ function TtsBody({ ctx, t, st, lib, refreshLib }) {
       const r = await ctx.rest('/voice/tts', { method: 'POST',
         body: { quant, device }, timeoutMs: 300000 });
       if (r && r.ok) {
+        if (skipEn !== !!((lib && lib.saved_tts) || {}).skip_english) {
+          try {
+            await ctx.rest('/tts/skip-english', { method: 'POST',
+              body: { skip_english: skipEn } });
+          } catch (e) { /* audio config already saved; flag is best-effort */ }
+        }
         setNoteOk(true);
         setNote(t('yache.tts_saved'));
         playWav(r.wav_b64);
@@ -1334,7 +1351,7 @@ function TtsBody({ ctx, t, st, lib, refreshLib }) {
       setNote(t('yache.verify_failed') + ' '
         + String((err && err.message) || err));
     } finally { setBusy(false); }
-  }, [ctx, quant, device, t, refreshLib]);
+  }, [ctx, quant, device, skipEn, lib, t, refreshLib]);
   return jsxs('div', { className: 'space-y-2', children: [
     lib && lib.saved_voice ? StatusRow({ label: t('yache.cur_voice'),
       value: voiceView(lib.saved_voice, t) }) : null,
@@ -1371,6 +1388,21 @@ function TtsBody({ ctx, t, st, lib, refreshLib }) {
         ] }),
       ] }, 'd'),
     ] }),
+    jsxs('div', { children: [
+      jsx('div', { className: 'mb-1 text-[11px] text-muted-foreground',
+                   children: t('yache.tts_reply_lang') }),
+      jsxs(Select, { value: skipEn ? 'zh' : 'read',
+        onValueChange: (v) => setSkipEn(v === 'zh'), disabled: busy, children: [
+          jsx(SelectTrigger, { className: 'h-8 w-full text-xs',
+                               children: jsx(SelectValue, {}) }),
+          jsx(SelectContent, { children: [
+            jsx(SelectItem, { value: 'read', children: t('yache.tts_reply_read') }, 'read'),
+            jsx(SelectItem, { value: 'zh', children: t('yache.tts_reply_zh') }, 'zh'),
+          ] }),
+        ] }),
+      jsx('p', { className: 'mt-1 text-[10px] leading-relaxed text-muted-foreground',
+                 children: t('yache.tts_reply_tip') }),
+    ] }, 'langrow'),
     jsxs('div', { className: 'flex items-center gap-2', children: [
       jsx(Button, { size: 'xs', disabled: busy || !dirty, onClick: () => void saveTTS(),
         children: busy ? t('yache.tts_saving') : t('yache.tts_save') }),

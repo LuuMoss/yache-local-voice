@@ -30,10 +30,12 @@ try:  # absolute-first: one shared module instance (same lesson as video-xray)
     from yache_engine import stt as _stt
     from yache_engine import tts as _tts
     from yache_engine import state as _state
+    from yache_engine import zh_reply as _zh
 except ImportError:  # package-context fallback (hermes_plugins.<slug>)
     from .yache_engine import stt as _stt
     from .yache_engine import tts as _tts
     from .yache_engine import state as _state
+    from .yache_engine import zh_reply as _zh
 
 
 def _heal_tts_pointer() -> None:
@@ -85,11 +87,23 @@ def _register_impl(ctx) -> None:
     _stt.register(ctx)   # provider "local-stt" + status tool + /stt
     _heal_tts_pointer()  # fresh-install route pointer (key absent -> ours)
 
+    # Generation-side Chinese-only reply mode (owner-approved 2026-12-12):
+    # llm_request middleware with a per-turn switch check, so flipping the
+    # TTS panel toggle lands on the very next reply — no restart needed.
+    try:
+        _zh.register(ctx)
+    except Exception:  # never block registration over this
+        try:
+            from yache_engine import logbox as _lx
+            _lx.get_logger().exception("zh_reply middleware registration FAILED")
+        except Exception:
+            pass
+
     # Visible to the web half (dashboard/api.py) via the shared
     # engine.state module — feeds /health and the doctor "plugin" lamp.
     _state.mark_registered(
         tts="qwen3-tts", stt="local-stt", wake="sherpa (official built-in)",
-        version="0.1.5",
+        version="0.1.6",
     )
 
 
