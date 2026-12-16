@@ -160,7 +160,9 @@ jobs:
             f=$(basename "$rel")
             curl -fSL --retry 3 -o "$f" "$BASE/$rel"
             echo "$sha  $f" | sha256sum -c -
-            rm -rf stage; unzip -q "$f" -d stage
+            # Runner images no longer ship unzip; use the stdlib zipfile
+            # (python is guaranteed on the runner). It creates the dir itself.
+            rm -rf stage; python -m zipfile -e "$f" stage
             d=$(find stage -mindepth 1 -maxdepth 1 -type d | head -1)
             cp -a "$d"/. "$TK"/
             rm -rf stage "$f"
