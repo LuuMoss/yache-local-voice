@@ -108,6 +108,28 @@ BASE_DIR = str(_p.tts_base_dir())
 TALKER, TOKENIZER = (str(x) for x in _p.model_paths())
 TEMPERATURE = float(os.environ.get("QWEN3_TTS_TEMPERATURE", "0.3"))
 
+# Stability knobs (panel: TTS settings -> read-aloud stability tuning).
+# Accepted ranges and the production-tuned defaults (11-20 validation:
+# temp 0.3 env-tunable, top_p 0.85, repetition_penalty 1.05 -- 1.2 once
+# suppressed time words; 1.05 was the 10/10-clean value).
+_KNOB_RANGES = {"temperature": (0.05, 2.0),
+                "top_p": (0.05, 1.0),
+                "repetition_penalty": (1.0, 1.5)}
+_KNOB_DEFAULTS = {"top_p": 0.85, "repetition_penalty": 1.05}
+
+
+def _knob(source, key):
+    """Read one stability knob from a spec/config dict: use the value when
+    it parses, otherwise the production default; always clamp to range."""
+    lo, hi = _KNOB_RANGES[key]
+    dflt = TEMPERATURE if key == "temperature" else _KNOB_DEFAULTS[key]
+    v = source.get(key) if isinstance(source, dict) else None
+    try:
+        v = float(v)
+    except (TypeError, ValueError):
+        v = dflt
+    return min(max(v, lo), hi)
+
 # ---- Voice registry ----
 HERMES_VOICES_DIR = str(_p.voices_dir())
 
@@ -628,23 +650,27 @@ def _load_spec():
             spec["ref_text"] = str(norm.get("ref_text") or "")
     if spec["kind"] == "clone" and spec.get("ref_audio"):
         spec["ref_audio"] = _resolve_voice_path(spec["ref_audio"])
-    # Panel synthesis config (dashboard /voice/tts writes quant+device into
-    # the plugin data file) fills a spec's tier fields when the spec itself
-    # does not pin them. "auto" means "no pin" and falls through to the
-    # per-request VRAM gate in _resolve_files/_get_model.
-    if spec.get("quant") in (None, "") or spec.get("device") in (None, ""):
-        try:
-            cfg = _p.load_data().get("tts") or {}
-        except Exception:
-            cfg = {}
-        if spec.get("quant") in (None, ""):
-            q = str(cfg.get("quant") or "").strip().lower()
-            if q and q != "auto":
-                spec["quant"] = q.upper()
-        if spec.get("device") in (None, ""):
-            d = str(cfg.get("device") or "").strip().lower()
-            if d and d != "auto":
-                spec["device"] = d
+    # Panel synthesis config (dashboard /voice/tts writes quant+device and
+    # the stability knobs into the plugin data file) fills a spec's fields
+    # when the spec itself does not pin them. "auto" means "no pin" and
+    # falls through to the per-request VRAM gate in _resolve_files/_get_model.
+    try:
+        cfg = _p.load_data().get("tts") or {}
+    except Exception:
+        cfg = {}
+    if spec.get("quant") in (None, ""):
+        q = str(cfg.get("quant") or "").strip().lower()
+        if q and q != "auto":
+            spec["quant"] = q.upper()
+    if spec.get("device") in (None, ""):
+        d = str(cfg.get("device") or "").strip().lower()
+        if d and d != "auto":
+            spec["device"] = d
+    # Stability knobs: same fill-in semantics -- the saved TTS-settings
+    # section is the user's source of truth; a per-request spec pin still
+    # wins, and both sides are clamped to the engine's accepted ranges.
+    for _k in _KNOB_RANGES:
+        spec[_k] = _knob(cfg if spec.get(_k) in (None, "") else spec, _k)
     return spec
 
 
@@ -1001,7 +1027,7 @@ def _resolve_voice(spec=None):
     stays: a clone voice needs an existing ref_audio, else fail fast."""
     if spec is None:
         spec = _load_spec()
-    temp = float(spec.get("temperature") or TEMPERATURE)
+    temp = _knob(spec, "temperature")
     kind = spec.get("kind")
     if kind == "speaker":
         speaker = (spec.get("speaker") or "").strip()
@@ -1027,7 +1053,7 @@ def _resolve_voice(spec=None):
 
 def _gen_sentence(M, spec, sent, quant=None):
     """Generate one sentence per spec kind; returns (audio_float32, sr)."""
-    temp = float(spec.get("temperature") or TEMPERATURE)
+    temp = _knob(spec, "temperature")
     # Language tag follows the sentence's script (2026-11-20 international
     # fix, owner: foreign users read aloud English). The old hardcoded
     # language="Chinese" pinned EVERY sentence — even pure-English ones —
@@ -1041,7 +1067,8 @@ def _gen_sentence(M, spec, sent, quant=None):
     # get the explicit English tag.
     lang = "Chinese" if _CJK_RE.search(sent) else "English"
     common = dict(language=lang, temperature=temp, do_sample=True,
-                  top_p=0.85, max_new_tokens=480, repetition_penalty=1.05)
+                  top_p=_knob(spec, "top_p"), max_new_tokens=480,
+                  repetition_penalty=_knob(spec, "repetition_penalty"))
     kind = spec.get("kind")
     if kind == "speaker":
         result = M.generate_custom_voice(

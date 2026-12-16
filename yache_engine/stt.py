@@ -31,7 +31,7 @@ from typing import Any, Dict, Optional
 
 from agent.transcription_provider import TranscriptionProvider
 
-from .paths import asr_worker_script, load_data, stt_python_candidates
+from .paths import asr_worker_script, load_data, minimal_env, stt_python_candidates
 
 logger = logging.getLogger(__name__)
 
@@ -63,9 +63,13 @@ def _worker_env(online: bool = False) -> dict:
     that spawn), so download failures are unambiguously network
     failures and nothing else can reach the network behind the user's
     back."""
-    env = dict(os.environ)
-    for key in ("PYTHONPATH", "PYTHONHOME"):
-        env.pop(key, None)
+    # Whitelisted child env (catalog review 2026-12-15): OS plumbing + the
+    # engine/HF config variables only — provider secrets never cross the
+    # spawn boundary. PYTHONPATH is popped unconditionally as before: the
+    # STT child runs under its own venv python, never the host interpreter.
+    env = minimal_env()
+    env.pop("PYTHONPATH", None)
+    env.pop("PYTHONHOME", None)
     env["PYTHONIOENCODING"] = "utf-8"
     # Quarantine a classic desktop-config disease: values stored WITH
     # literal enclosing double quotes (e.g. HF_ENDPOINT set to
@@ -318,7 +322,7 @@ class LocalSTTProvider(TranscriptionProvider):
                         payload.get("language"))
 
             # ── Wake-word half-duplex gate (same design as the playback
-            # side; default OFF via the wake_gate switch) ──
+            # side; on by default, ``wake_gate: false`` opts out) ──
             # The moment the transcript is about to post into the chat,
             # the detector goes on vacation: it covers the gap between
             # posting, thinking, and the first TTS chunk (the stock

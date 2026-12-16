@@ -153,32 +153,76 @@ def engine_site_packages(base: Path | None = None) -> Path:
     return plugin_root() / "vendor"
 
 
+# ── Minimal child environment (catalog review, 2026-12-15) ──────────
+# The gateway process environment carries provider secrets (API keys,
+# tokens) plus host dev cruft. Engine/transcription/installer children
+# get a WHITELIST only: OS plumbing + the Hermes/HF/engine config
+# variables the engine code actually reads + proxies (policy layers
+# decide online/offline). Anything not listed — secrets included —
+# never crosses the spawn boundary.
+_MIN_ENV_EXACT = frozenset(x.upper() for x in (
+    # Windows plumbing (DLL load, temp files, profile paths)
+    "PATH", "PATHEXT", "COMSPEC", "SYSTEMROOT", "SYSTEMDRIVE", "WINDIR",
+    "TEMP", "TMP", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+    "PROGRAMFILES", "COMMONPROGRAMFILES", "HOMEDRIVE", "HOMEPATH",
+    "PUBLIC", "ALLUSERSPROFILE", "NUMBER_OF_PROCESSORS",
+    "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "USERNAME",
+    "USERDOMAIN", "COMPUTERNAME", "OS", "SESSIONNAME",
+    # POSIX plumbing
+    "HOME", "SHELL", "LANG", "LC_ALL", "LC_CTYPE", "TMPDIR",
+    "XDG_CACHE_HOME", "XDG_CONFIG_HOME",
+    # Hermes layout
+    "HERMES_HOME", "HERMES_VOICES_DIR", "HERMES_DATA_DIR",
+    # Python runtime knobs the children rely on
+    "PYTHONIOENCODING", "PYTHONUTF8", "PYTHONUNBUFFERED",
+    "PYTHONHASHSEED", "PYTHONLEGACYWINDOWSSTDIO", "VIRTUAL_ENV",
+    # TLS roots (pip/uv behind corporate proxies)
+    "REQUESTS_CA_BUNDLE", "SSL_CERT_FILE", "CURL_CA_BUNDLE",
+    "NODE_EXTRA_CA_CERTS",
+    # Proxy (policy layers decide; never secrets)
+    "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "WSS_PROXY",
+    # Engine-specific
+    "QWENTTS_CPP_LIBRARY",
+))
+# Config families the engine reads wholesale: VA_* (voice settings),
+# QWEN3_TTS_* (engine knobs), HF_* (hub cache/policy), CUDA_* (toolkit),
+# PIP_*/UV_* (installer children).
+_MIN_ENV_PREFIXES = ("VA_", "QWEN3_TTS_", "HF_", "CUDA_", "PIP_", "UV_")
+
+
+def minimal_env(python_path: Path | None = None, extra: dict | None = None) -> dict:
+    """Child environment = whitelist only, never os.environ wholesale.
+
+    PYTHONPATH/PYTHONHOME follow the 2026-11-05/11-19 rule: kept only when
+    the child interpreter IS the host interpreter (that is how the host
+    venv's numpy reaches a worker spawned with the same python); dropped
+    for a different interpreter so its own site-packages win.
+    """
+    env = {k: v for k, v in os.environ.items()
+           if k.upper() in _MIN_ENV_EXACT
+           or k.upper().startswith(_MIN_ENV_PREFIXES)}
+    py = str(python_path or engine_python())
+    if py.lower() == str(Path(sys.executable)).lower():
+        for k in ("PYTHONPATH", "PYTHONHOME"):
+            if k in os.environ:
+                env[k] = os.environ[k]
+    if extra:
+        env.update(extra)
+    return env
+
+
 def worker_env(python_path: Path | None = None) -> dict:
     """Environment for spawning engine worker children.
 
-    The PYTHONPATH/PYTHONHOME strip exists to stop the gateway leaking its
-    harness site-packages into an ENGINE VENV child, where they shadow the
-    venv's own numpy (cp314 host .pyd vs cp312 engine .pyd, 2026-11-05).
-    But in the release layout there is no venv: the worker runs on the
-    gateway's own python and its numpy arrives through that very PYTHONPATH —
-    stripping it unconditionally starved the worker on a fresh machine
-    ("No module named 'numpy'", 2026-11-19 field report).  So strip only when
-    the child python is NOT the host's: same interpreter = same environment,
-    no .pyd version skew is possible.
+    Whitelist-based since the 2026-12-15 catalog review (was a full
+    os.environ copy with a secrets blacklist): provider credentials and
+    host dev cruft never reach the child. The PYTHONPATH rule above is
+    preserved inside minimal_env() — same interpreter keeps it (release
+    layout: numpy rides the host PYTHONPATH), different interpreter drops
+    it (the child's own site-packages win; cp314-vs-cp312 .pyd skew,
+    2026-11-05).
     """
-    env = dict(os.environ)
-    py = str(python_path or engine_python())
-    if py.lower() != str(Path(sys.executable)).lower():
-        env.pop("PYTHONPATH", None)
-        env.pop("PYTHONHOME", None)
-    # Secrets never belong in a compute child (catalog review, 2026-11-23).
-    # The worker talks to its parent over stdio only, so every provider
-    # credential in the host env is dead weight it could leak; plumbing
-    # (PATH, SYSTEMROOT, TEMP, HOME, HF_HOME) must stay or the engine
-    # cannot even load its DLLs.
-    for k in [k for k in env if _is_secret_var(k)]:
-        env.pop(k, None)
-    return env
+    return minimal_env(python_path)
 
 
 _SECRET_PREFIXES = (
@@ -369,18 +413,21 @@ def selected_quant() -> str | None:
 # Playback wake-gate (experimental; default OFF = stock behavior)
 # ---------------------------------------------------------------------------
 def wake_gate_enabled() -> bool:
-    """Whether replies pause wake detection while playing (default False).
+    """Whether replies pause wake detection while playing (default True).
 
     Stock design: one wake word opens one full-duplex conversation, the
     host pauses wake detection while that conversation is live, and stop
     phrases end it. Auto read-aloud in text-chat mode has no stock pause
     (self-hearing: the reply contains the wake word), and the gate is our
-    extra layer for that gap. Shipped OFF by default so published behavior
-    stays pure stock semantics; opt in locally with ``wake_gate: true`` in
-    the data file while the approach is proven by real usage.
+    extra layer for that gap. Default ON since v0.1.7: the 2026-12-16
+    incident (a reply containing the wake word re-firing the switch
+    mid-read-aloud) proved the gap is universal, not exotic. ``wake_gate:
+    false`` in the data file still restores pure stock semantics.
     """
     v = (load_data() or {}).get("wake_gate")
-    return isinstance(v, bool) and v
+    if v is None:
+        return True
+    return bool(v)
 
 
 def skip_english_enabled() -> bool:

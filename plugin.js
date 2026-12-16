@@ -70,24 +70,6 @@ const LOCALES = {
       settings: '高级设置',
       done: '完成 ✓',
       done_title: '关闭面板',
-      upd_log: '更新日志',
-      upd_update: '一键更新',
-      upd_check: '检查更新',
-      upd_checking: '检查中…',
-      upd_new: '发现新版',
-      upd_latest: '已是最新',
-      upd_loading: '正在从官方仓库拉取更新说明…',
-      upd_load_fail: '更新说明拉取失败（网络不通？），关闭后重开可重试',
-      upd_from: '当前版本',
-      upd_start: '开始更新',
-      upd_applying: '正在下载更新包…',
-      upd_verifying: '正在校验文件…',
-      upd_installing: '正在写入新文件…',
-      upd_done: '已更新 ✓ 请在命令中心点「重启网关」即生效（无需退出应用）',
-      upd_failed: '更新失败：',
-      upd_deferred: '部分引擎文件正被占用——在命令中心点「重启网关」后，再点一次「一键更新」即可完成收尾。',
-      upd_retry: '重试',
-      upd_hint: '点开始后自动下载、校验并安装新版，装完重启网关即生效（命令中心→重启网关）。',
       back: '← 返回',
       doctor: '六灯体检',
       lamp: {
@@ -361,6 +343,14 @@ wiz_uninstalled: 'CUDA 引擎已卸载——需要时点下方按钮随时装回
       tts_reply_read: '默认照念（维持系统回复模式）',
       tts_reply_zh: '只出中文（气泡与念读一致）',
       tts_reply_tip: '开启后模型直接写纯中文正文：无英文单词、代码块、路径命令，念读与气泡完全一致；要真代码时拨回默认。',
+      tts_stability: '念读稳定性微调',
+      tts_temperature: '温度',
+      tts_temperature_hint: '建议 0.2–0.4，默认 0.30。越低念读越稳、越一致；越高越有表现力，但超过 0.8 容易飘。',
+      tts_top_p: '核采样截断',
+      tts_top_p_hint: '建议 0.8–0.95，默认 0.85。越低只保留高概率候选、越稳；越接近 1 越多样，也越容易飘。',
+      tts_rep_penalty: '重复惩罚',
+      tts_rep_penalty_hint: '建议 1.05（产线验证值），范围 1.0–1.3。低于 1.0 容易复读；超过 1.1 会压掉时间词，1.2 曾把时间念崩。',
+      tts_stability_tip: '三项都是越低越稳、越高越有表现力。拿不准就保持默认。',
       tts_save: '保存合成配置',
       tts_saving: '验证中…（用新档位真实合成一次）',
       tts_dirty_tip: '变更尚未保存：点左边按钮保存并验证。',
@@ -380,24 +370,6 @@ wiz_uninstalled: 'CUDA 引擎已卸载——需要时点下方按钮随时装回
       settings: 'Advanced settings',
       done: 'Done ✓',
       done_title: 'Close panel',
-      upd_log: 'Changelog',
-      upd_update: 'Update now',
-      upd_check: 'Check update',
-      upd_checking: 'Checking…',
-      upd_new: 'New version',
-      upd_latest: 'up to date',
-      upd_loading: 'Fetching the changelog from the official repo…',
-      upd_load_fail: 'Could not load the changelog (offline?). Reopen the panel to retry.',
-      upd_from: 'Current',
-      upd_start: 'Start update',
-      upd_applying: 'Downloading the update…',
-      upd_verifying: 'Verifying files…',
-      upd_installing: 'Installing…',
-      upd_done: 'Updated ✓ restart the gateway (Command Center → Restart gateway) to take effect',
-      upd_failed: 'Update failed: ',
-      upd_deferred: 'Some engine files were busy — restart the gateway (Command Center → Restart gateway), then press "Update now" once more to finish.',
-      upd_retry: 'Retry',
-      upd_hint: 'Press start and the new version downloads, verifies and installs itself; restart the gateway (Command Center → Restart gateway) to take effect.',
       back: '← Back',
       doctor: 'Doctor checks',
       lamp: {
@@ -671,6 +643,14 @@ wiz_uninstalled: 'CUDA engine uninstalled — re-install it anytime with the but
       tts_reply_read: 'Read as-is (system default)',
       tts_reply_zh: 'Chinese only (bubble matches speech)',
       tts_reply_tip: 'ON: the model writes pure Chinese — no English words, code blocks, paths or commands — so bubble and read-aloud always match. Flip back to default when you need real code.',
+      tts_stability: 'Read-aloud stability tuning',
+      tts_temperature: 'Temperature',
+      tts_temperature_hint: 'Recommended 0.2–0.4 (default 0.30). Lower = steadier, more consistent reading; higher = more expressive, but above 0.8 it tends to drift.',
+      tts_top_p: 'Nucleus sampling (top-p)',
+      tts_top_p_hint: 'Recommended 0.8–0.95 (default 0.85). Lower = only high-probability candidates are kept, steadier; closer to 1 = more diverse, easier to drift.',
+      tts_rep_penalty: 'Repetition penalty',
+      tts_rep_penalty_hint: 'Recommended 1.05 (production-validated), range 1.0–1.3. Below 1.0 invites repeats; above 1.1 it suppresses time words — 1.2 once broke time readings.',
+      tts_stability_tip: 'All three: lower = steadier, higher = more expressive. Keep defaults unless you have a reason.',
       tts_save: 'Save synthesis config',
       tts_saving: 'Verifying… (one real synthesis at the new tier)',
       tts_dirty_tip: 'Changes not saved yet — press the button on the left to save and verify.',
@@ -950,159 +930,23 @@ function WakeSession({ ctx, t }) {
   ] });
 }
 
-// ── Online updater (client state) ─────────────────────────────────────────
-// Advisory by design: the version probe and the changelog never touch the
-// doctor lamps, and applying an update is always the user's decision. All
-// traffic goes through the dashboard sidecar (same-origin; CORS cannot be
-// relied on for raw github), which probes/fetches with its own fallbacks.
-function useUpdater(ctx) {
-  const [upd, setUpd] = useState(null);      // /update/check verdict
-  const [log, setLog] = useState(null);      // {state:'loading'|'ok'|'err', text?, error?}
-  const [apply, setApply] = useState(null);  // /update/apply progress
-  const applyTimer = useRef(null);
-
-  const [checking, setChecking] = useState(false);
-
-  // checkNow(force): the probe behind the 检查更新 button. force=1 skips the
-  // sidecar cache so the user can retry immediately after turning on a VPN.
-  const checkNow = useCallback((force) => {
-    setChecking(true);
-    ctx.rest('/update/check' + (force ? '?refresh=1' : ''), { timeoutMs: 20000 })
-      .then((d) => { if (d) setUpd(d); })
-      .catch(() => {})                       // silent: a probe failure is nobody's alarm
-      .finally(() => setChecking(false));
-  }, [ctx]);
-
-  useEffect(() => { checkNow(false); }, [checkNow]);
-
-  const loadLog = useCallback((lang) => {
-    setLog({ state: 'loading' });
-    ctx.rest('/update/changelog?lang=' + encodeURIComponent(lang || 'zh'), { timeoutMs: 20000 })
-      .then((d) => setLog(d && d.ok ? { state: 'ok', text: d.text || '' }
-                                    : { state: 'err', error: (d && d.error) || 'offline' }))
-      .catch(() => setLog({ state: 'err', error: 'offline' }));
-  }, [ctx]);
-
-  const stopApplyPoll = useCallback(() => {
-    if (applyTimer.current) { clearInterval(applyTimer.current); applyTimer.current = null; }
-  }, []);
-
-  const pollApply = useCallback(() => {
-    if (applyTimer.current) return;
-    applyTimer.current = setInterval(() => {
-      ctx.rest('/update/apply', { timeoutMs: 8000 })
-        .then((d) => {
-          setApply(d || null);
-          if (d && (d.state === 'done' || d.state === 'error')) stopApplyPoll();
-        })
-        .catch(() => {});
-    }, 1200);
-  }, [ctx, stopApplyPoll]);
-
-  const startApply = useCallback((lang) => {
-    setApply({ state: 'downloading', percent: 0 });
-    pollApply();
-    ctx.rest('/update/apply', { method: 'POST', body: { lang: lang || 'zh' }, timeoutMs: 15000 })
-      .then((d) => { if (d && d.state) setApply(d); })
-      .catch(() => setApply({ state: 'error', error: 'network' }));
-  }, [ctx, pollApply]);
-
-  useEffect(() => () => stopApplyPoll(), [stopApplyPoll]);
-
-  return { upd, checking, checkNow, log, loadLog, apply, setApply, startApply, pollApply, stopApplyPoll };
-}
-
 function QuickPanel({ ctx, t, close }) {
   const { doc, st, err, refresh } = useDoctor(ctx, true);
   const { act, busy: actBusy, switchTo: actSwitch, refresh: refreshAct } = useActivation(ctx, true);
-  // Online updater view state: null = lamps | 'log' | 'apply'.
-  const [uview, setUview] = useState(null);
-  const { upd, checking, checkNow, log, loadLog, apply, setApply, startApply, pollApply, stopApplyPoll } = useUpdater(ctx);
-  const lang = (navigator.language || 'zh').toLowerCase().startsWith('zh') ? 'zh' : 'en';
-  useEffect(() => { if (uview !== 'apply') stopApplyPoll(); }, [uview, stopApplyPoll]);
+  const ver = String((((st || {}).registration) || {}).version || '');
   const providerOfQuick = (a, k) => { const p = a && a.providers && a.providers[k]; return (!p || p === '(stock default)') ? '' : p; };
   const dormantQuick = (a, k) => { const m = a && a.modules && a.modules[k]; return !!(providerOfQuick(a, k) && m && m.state === 'ready'); };
   const lamps = (doc && doc.lamps) || LAMP_IDS.map((id) => ({ id, ok: false }));
-  // Shared footer for every view: left side = version + update entry (lamps
-  // view) or back (alternate views); right side = the explicit exit (done).
+  // Footer: version chip (from the /status registration snapshot) + the
+  // explicit exit. The updater views are gone since 0.1.7 — the catalog
+  // trust model pins the tree; a self-updater must not move it.
   const sharedFooter = jsxs('div', { className: 'flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border', children: [
-    uview
-      ? jsx(Button, { size: 'xs', variant: 'ghost', onClick: () => setUview(null), children: t('yache.back') })
-      : jsxs('div', { className: 'flex flex-wrap items-center gap-1.5', children: [
-          jsx('span', { className: 'font-mono text-[10px] text-muted-foreground/70',
-                        children: 'v' + ((upd && upd.current) || '?') }),
-          upd && upd.available
-            ? jsx('span', { className: 'text-[10px] font-medium', style: { color: '#fbbf24' },
-                            children: t('yache.upd_new') + ' v' + upd.latest })
-            : upd && upd.ok && !checking
-              ? jsx('span', { className: 'text-[10px] text-muted-foreground/60', children: t('yache.upd_latest') })
-              : null,
-          jsx(Button, { size: 'xs', variant: 'ghost',
-                        onClick: () => { setUview('log'); if (!log) loadLog(lang); },
-                        children: t('yache.upd_log') }),
-          upd && upd.available
-            ? jsx(Button, { size: 'xs', variant: 'outline',
-                            style: { color: '#fbbf24', borderColor: '#fbbf24', fontWeight: 600 },
-                            onClick: () => { setUview('apply'); pollApply(); },
-                            children: t('yache.upd_update') })
-            : jsx(Button, { size: 'xs', variant: 'ghost', disabled: checking,
-                            onClick: () => checkNow(true),
-                            children: checking ? t('yache.upd_checking') : t('yache.upd_check') }),
-        ] }),
+    jsx('span', { className: 'font-mono text-[10px] text-muted-foreground/70',
+                  children: ver ? 'v' + ver : '' }),
     jsx(Button, { size: 'xs', variant: 'outline', title: t('yache.done_title'),
                   onClick: close, children: t('yache.done') }),
   ] });
 
-  // Alternate views (changelog / one-click update) reuse the same popover
-  // shell; the shared footer below swaps its left side for a back button.
-  if (uview === 'log') {
-    return jsxs('div', { className: 'flex flex-col gap-1 p-1 w-[440px]', children: [
-      !log || log.state === 'loading'
-        ? jsx('div', { className: 'py-8 text-center text-[11px] text-muted-foreground', children: t('yache.upd_loading') })
-        : log.state === 'err'
-          ? jsx('div', { className: 'py-8 text-center text-[11px] text-rose-500', children: t('yache.upd_load_fail') })
-          : jsx('pre', { className: 'max-h-[420px] overflow-y-auto whitespace-pre-wrap break-words rounded bg-muted/40 p-2 font-sans text-[11px] leading-relaxed text-foreground/90', children: log.text }),
-      sharedFooter,
-    ] });
-  }
-  if (uview === 'apply') {
-    const busy = apply && (apply.state === 'downloading' || apply.state === 'verifying' || apply.state === 'installing');
-    return jsxs('div', { className: 'flex flex-col gap-2 p-1 w-[440px]', children: [
-      /* four states: done | error | busy(progress) | idle(start) */
-      jsxs('div', { className: 'flex items-center gap-2 text-[11px]', children: [
-        jsx('span', { className: 'text-muted-foreground', children: t('yache.upd_from') }),
-        jsx('span', { className: 'font-mono', children: 'v' + ((upd && upd.current) || '?') }),
-        jsx('span', { className: 'text-muted-foreground', children: '\u2192' }),
-        jsx('span', { className: 'font-mono font-medium', style: { color: '#fbbf24' }, children: 'v' + ((upd && upd.latest) || '?') }),
-      ] }),
-      apply && apply.state === 'done'
-        ? jsxs('div', { className: 'flex flex-col gap-1 py-4', children: [
-            jsx('div', { className: 'text-[11px] font-medium text-emerald-500', children: t('yache.upd_done') }),
-            apply.deferred && apply.deferred.length
-              ? jsx('div', { className: 'text-[10px] text-amber-500', children: t('yache.upd_deferred') })
-              : null,
-          ] })
-        : apply && apply.state === 'error'
-          ? jsxs('div', { className: 'flex flex-col gap-2 py-4', children: [
-              jsx('div', { className: 'text-[11px] text-rose-500', children: t('yache.upd_failed') + (apply.error || 'error') }),
-              jsx(Button, { size: 'xs', variant: 'outline', style: { alignSelf: 'flex-start' },
-                            onClick: () => startApply(lang), children: t('yache.upd_retry') }),
-            ] })
-          : busy
-            ? jsxs('div', { className: 'flex flex-col gap-2 py-4', children: [
-                jsx('div', { className: 'text-[11px] text-muted-foreground', children: t('yache.upd_' + apply.state) }),
-                jsx('div', { className: 'h-1.5 w-full overflow-hidden rounded bg-muted', children:
-                  jsx('div', { className: 'h-full rounded',
-                               style: { width: ((apply && apply.percent) || 0) + '%', background: '#fbbf24', transition: 'width .3s' } }) }),
-              ] })
-            : jsxs('div', { className: 'flex flex-col gap-2 py-4', children: [
-                jsx('div', { className: 'text-[11px] text-muted-foreground', children: t('yache.upd_hint') }),
-                jsx(Button, { size: 'xs', style: { alignSelf: 'flex-start', background: '#fbbf24', color: '#1c1917', fontWeight: 600 },
-                              onClick: () => startApply(lang), children: t('yache.upd_start') }),
-              ] }),
-      sharedFooter,
-    ] });
-  }
   return jsxs('div', { className: 'flex flex-col gap-1 p-1 w-[360px]', children: [
     jsxs('div', { className: 'flex items-center justify-between px-1', children: [
       jsxs('div', { className: 'flex items-center gap-1.5 text-sm font-semibold', children: [
@@ -1255,7 +1099,7 @@ function ModalShell({ t, title, onClose, children }) {
   });
 }
 
-/* Synthesis config: quant tier + backend, saved through a REAL synthesis
+/* Synthesis config: quant tier + backend + stability knobs, saved through a REAL synthesis
    probe under the new config. Locked until a voice is saved in the cloning
    section — hearing what a tier sounds like only makes sense on a chosen
    voice, and the tier/VRAM pairing stays in one human loop. */
@@ -1263,6 +1107,10 @@ function TtsBody({ ctx, t, st, lib, refreshLib }) {
   const [quant, setQuant] = useState('auto');
   const [device, setDevice] = useState('auto');
   const [skipEn, setSkipEn] = useState(false);
+  const [temp, setTemp] = useState(0.3);
+  const [topP, setTopP] = useState(0.85);
+  const [repPen, setRepPen] = useState(1.05);
+  const _num = (v, d) => (typeof v === 'number' && isFinite(v)) ? v : d;
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState('');
   const [noteOk, setNoteOk] = useState(null);
@@ -1273,10 +1121,16 @@ function TtsBody({ ctx, t, st, lib, refreshLib }) {
     setQuant(String(lib.saved_tts.quant || 'auto'));
     setDevice(String(lib.saved_tts.device || 'auto'));
     setSkipEn(!!(lib.saved_tts || {}).skip_english);
+    setTemp(_num(lib.saved_tts.temperature, 0.3));
+    setTopP(_num(lib.saved_tts.top_p, 0.85));
+    setRepPen(_num(lib.saved_tts.repetition_penalty, 1.05));
   }, [lib]);
   const dirty = !!lib && (quant !== String((lib.saved_tts || {}).quant || 'auto')
     || device !== String((lib.saved_tts || {}).device || 'auto')
-    || skipEn !== !!((lib.saved_tts || {}).skip_english));
+    || skipEn !== !!((lib.saved_tts || {}).skip_english)
+    || temp !== _num((lib.saved_tts || {}).temperature, 0.3)
+    || topP !== _num((lib.saved_tts || {}).top_p, 0.85)
+    || repPen !== _num((lib.saved_tts || {}).repetition_penalty, 1.05));
   const rec = lib && lib.recommend;
   const missing = lib ? Object.entries(lib.scan || {})
     .filter(([, v]) => !(v && v.present)).map(([k]) => k) : [];
@@ -1325,11 +1179,28 @@ function TtsBody({ ctx, t, st, lib, refreshLib }) {
     ? quantLabel(q, t) + ' · ' + t('yache.q_missing')
     : (q === 'auto' || tierMib[q] == null) ? quantLabel(q, t)
     : `${quantLabel(q, t)} (${fmtMib(tierMib[q])})`;
+  // One stability-knob slider row: label + live value + range input + hint.
+  const _knobRow = (key, label, value, min, max, step, set, dis, hint) =>
+    jsxs('div', { children: [
+      jsxs('div', { className: 'flex justify-between mb-0.5 text-[11px] text-muted-foreground',
+        children: [
+          jsx('span', { children: label }),
+          jsx('span', { className: 'font-mono text-foreground',
+                        children: value.toFixed(2) }),
+        ] }, key + 'l'),
+      jsx('input', { type: 'range', min, max, step, value, disabled: dis,
+        className: 'w-full h-1.5 accent-amber-400',
+        onChange: (e) => set(Number(e.target.value)) }, key),
+      hint ? jsx('p', { className: 'mt-0.5 text-[10px] leading-relaxed text-muted-foreground',
+                 children: hint }) : null,
+    ] }, key + 'r');
+
   const saveTTS = useCallback(async () => {
     setBusy(true); setNote(''); setNoteOk(null);
     try {
       const r = await ctx.rest('/voice/tts', { method: 'POST',
-        body: { quant, device }, timeoutMs: 300000 });
+        body: { quant, device, temperature: temp, top_p: topP,
+                repetition_penalty: repPen }, timeoutMs: 300000 });
       if (r && r.ok) {
         if (skipEn !== !!((lib && lib.saved_tts) || {}).skip_english) {
           try {
@@ -1351,7 +1222,7 @@ function TtsBody({ ctx, t, st, lib, refreshLib }) {
       setNote(t('yache.verify_failed') + ' '
         + String((err && err.message) || err));
     } finally { setBusy(false); }
-  }, [ctx, quant, device, skipEn, lib, t, refreshLib]);
+  }, [ctx, quant, device, skipEn, lib, t, refreshLib, temp, topP, repPen]);
   return jsxs('div', { className: 'space-y-2', children: [
     lib && lib.saved_voice ? StatusRow({ label: t('yache.cur_voice'),
       value: voiceView(lib.saved_voice, t) }) : null,
@@ -1403,6 +1274,15 @@ function TtsBody({ ctx, t, st, lib, refreshLib }) {
       jsx('p', { className: 'mt-1 text-[10px] leading-relaxed text-muted-foreground',
                  children: t('yache.tts_reply_tip') }),
     ] }, 'langrow'),
+    jsxs('div', { children: [
+      jsx('div', { className: 'mb-1 text-[11px] text-muted-foreground',
+                   children: t('yache.tts_stability') }),
+      _knobRow('temp', t('yache.tts_temperature'), temp, 0.1, 2, 0.05, setTemp, busy, t('yache.tts_temperature_hint')),
+      _knobRow('topp', t('yache.tts_top_p'), topP, 0.5, 1, 0.01, setTopP, busy, t('yache.tts_top_p_hint')),
+      _knobRow('rep', t('yache.tts_rep_penalty'), repPen, 1, 1.3, 0.01, setRepPen, busy, t('yache.tts_rep_penalty_hint')),
+      jsx('p', { className: 'mt-1 text-[10px] leading-relaxed text-muted-foreground',
+                 children: t('yache.tts_stability_tip') }),
+    ] }, 'stabrow'),
     jsxs('div', { className: 'flex items-center gap-2', children: [
       jsx(Button, { size: 'xs', disabled: busy || !dirty, onClick: () => void saveTTS(),
         children: busy ? t('yache.tts_saving') : t('yache.tts_save') }),

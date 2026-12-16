@@ -56,15 +56,6 @@ try:
 except Exception:  # pragma: no cover
     _dl = None  # type: ignore
 
-# Online updater (dashboard/update.py): version probe + changelog reader +
-# one-click apply.  Same import posture as the download wizard: if the
-# module ever fails to import, the update routes answer 503 and the panel
-# simply hides the update row — health lights stay untouched.
-try:
-    import update as _up  # noqa: E402
-except Exception:  # pragma: no cover
-    _up = None  # type: ignore
-
 router = APIRouter()
 
 _CREATE_NO_WINDOW = 0x08000000  # GUI host: nvidia-smi/stdout dies without it
@@ -116,49 +107,6 @@ def ui_debug(payload: Optional[Dict[str, Any]] = None) -> Dict[str, bool]:
     except Exception:  # noqa: BLE001
         pass
     return {"ok": True}
-
-
-@router.get("/update/check")
-def update_check(refresh: bool = False) -> Dict[str, Any]:
-    """Advisory version probe (never part of the health lights)."""
-    if _up is None:
-        return {"ok": False, "error": "updater unavailable"}
-    try:
-        return _up.check(force=refresh)
-    except Exception as exc:  # noqa: BLE001 — probe is cosmetic, never 5xx
-        _log.debug("update check failed: %s", exc)
-        return {"ok": False, "error": str(exc)}
-
-
-@router.get("/update/changelog")
-def update_changelog(lang: str = "zh") -> Dict[str, Any]:
-    if _up is None:
-        return {"ok": False, "text": "", "error": "updater unavailable"}
-    try:
-        return _up.changelog(lang)
-    except Exception as exc:  # noqa: BLE001
-        _log.debug("changelog fetch failed: %s", exc)
-        return {"ok": False, "text": "", "error": str(exc)}
-
-
-class UpdateApplyBody(BaseModel):
-    lang: str = Field(default="zh", description="changelog / message language")
-
-
-@router.post("/update/apply")
-def update_apply(body: Optional[UpdateApplyBody] = None) -> Dict[str, Any]:
-    """One-click update: download -> cross-checked sha -> install.  The
-    user decides; we never force.  Progress via GET /update/apply."""
-    if _up is None:
-        raise HTTPException(status_code=503, detail="updater unavailable")
-    return _up.apply_async((body or UpdateApplyBody()).lang)
-
-
-@router.get("/update/apply")
-def update_apply_status() -> Dict[str, Any]:
-    if _up is None:
-        return {"state": "idle"}
-    return _up.apply_status()
 
 
 @router.get("/status")
@@ -469,7 +417,7 @@ def test_speak(payload: _SpeakIn) -> Dict[str, Any]:
     if not py.is_file():
         raise HTTPException(status_code=503, detail=f"engine python missing: {py}")
 
-    env = dict(os.environ)
+    env = _p.minimal_env()
     env.setdefault("HERMES_VOICES_DIR", str(_p.voices_registry_path().parent))
 
     try:
@@ -824,7 +772,14 @@ def _wake_phrase_state() -> Dict[str, Any]:
     phrase = str(wake.get("phrase") or "hey hermes").strip()
     provider = "unknown"
     try:
-        import tools.wake_word as ww
+        # Current host layout first; the legacy tools.wake_word module is
+        # only a fallback for pre-refactor hosts (2026-12-16: it no longer
+        # ships with the host, so the old import silently degraded this
+        # panel to "unknown" / "not listening" forever).
+        try:
+            from speech.wake_word import listener as ww
+        except ImportError:
+            import tools.wake_word as ww
 
         prov = getattr(ww, "_provider", None)
         if callable(prov):
@@ -832,7 +787,11 @@ def _wake_phrase_state() -> Dict[str, Any]:
     except Exception:
         pass
     try:
-        from tools.wake_word import is_listening as _is_listening
+        try:
+            from speech.wake_word import listener as _wl
+            _is_listening = _wl.is_listening
+        except ImportError:
+            from tools.wake_word import is_listening as _is_listening
 
         listening = bool(_is_listening())
     except Exception:
@@ -890,7 +849,10 @@ def _save_wake_phrase(phrase: str, model_dir: Optional[str]) -> None:
 def _try_build(wake: Dict[str, Any], phrase: str, model_dir: str) -> tuple:
     """True when the official builder accepts this phrase with this model
     dir ("" = official default). The engine is closed either way."""
-    import tools.wake_word as ww
+    try:
+        from speech.wake_word import listener as ww
+    except ImportError:
+        import tools.wake_word as ww
 
     builder = getattr(ww, "_build_engine", None)
     if builder is None:
@@ -1111,6 +1073,9 @@ class _VoiceIn(BaseModel):
 class _VoiceTtsIn(BaseModel):
     quant: str = "auto"
     device: str = "auto"
+    temperature: Optional[float] = None
+    top_p: Optional[float] = None
+    repetition_penalty: Optional[float] = None
 
 
 class _CloneIn(BaseModel):
@@ -1126,7 +1091,16 @@ class _CloneIn(BaseModel):
 # Worker-contract fields; anything else in a panel payload is dropped.
 _SPEC_FIELDS = ("kind", "variant", "model_size", "quant", "device", "voice", "speaker",
                 "instruct", "ref_audio", "ref_text", "description",
-                "temperature")
+                "temperature", "top_p", "repetition_penalty")
+
+
+def _saved_knob(cfg, key, dflt):
+    """A stability knob as stored in the config file; falls back to the
+    production default when absent/unparsable (files written before 0.1.7)."""
+    try:
+        return float(cfg.get(key))
+    except (TypeError, ValueError):
+        return dflt
 
 
 def _norm_spec(raw: Any) -> Dict[str, Any]:
@@ -1263,6 +1237,10 @@ def _lib_view() -> Dict[str, Any]:
         "saved_voice": saved_voice,
         "saved_tts": {"quant": str(saved_tts.get("quant") or "auto"),
                       "device": str(saved_tts.get("device") or "auto"),
+                      "temperature": _saved_knob(saved_tts, "temperature", 0.3),
+                      "top_p": _saved_knob(saved_tts, "top_p", 0.85),
+                      "repetition_penalty": _saved_knob(
+                          saved_tts, "repetition_penalty", 1.05),
                       "skip_english": _p.skip_english_enabled()},
         "voices_dir": str(_p.voices_dir()),
         "active_dir": {
@@ -1530,7 +1508,7 @@ def voice_design_export(payload: DesignExportIn) -> dict[str, Any]:
 
 @router.post("/voice/tts")
 def voice_tts(payload: _VoiceTtsIn) -> Dict[str, Any]:
-    """Save the synthesis config (quant + device). The save probes the
+    """Save the synthesis config (quant + device + stability knobs). The save probes the
     CURRENT selection under the NEW config, so a quant the engine
     cannot load under the present VRAM never reaches disk."""
     quant = (payload.quant or "auto").strip().lower()
@@ -1539,9 +1517,28 @@ def voice_tts(payload: _VoiceTtsIn) -> Dict[str, Any]:
         raise HTTPException(status_code=400, detail=_i18n.ui(f"未知量化档: {quant}", f"Unknown quantization tier: {quant}"))
     if device not in ("auto", "cuda", "cpu"):
         raise HTTPException(status_code=400, detail=_i18n.ui(f"未知后端: {device}", f"Unknown backend: {device}"))
+    # Stability knobs (12-15): missing means "keep the production default";
+    # out-of-range (or unparsable) is a 400 with the legal interval. NaN
+    # fails the interval check too.
+    def _knob_val(raw, dflt, lo, hi, name):
+        try:
+            v = float(dflt if raw is None else raw)
+        except (TypeError, ValueError):
+            v = float("nan")
+        if not (lo <= v <= hi):
+            raise HTTPException(status_code=400, detail=_i18n.ui(
+                f"{name} 需在 {lo}~{hi} 之间",
+                f"{name} must be within {lo}-{hi}"))
+        return v
+    temperature = _knob_val(payload.temperature, 0.3, 0.05, 2.0, "temperature")
+    top_p = _knob_val(payload.top_p, 0.85, 0.05, 1.0, "top_p")
+    rep_pen = _knob_val(payload.repetition_penalty, 1.05, 1.0, 1.5,
+                        "repetition_penalty")
     data = _p.load_data()
     base_spec = data.get("voice") if isinstance(data.get("voice"), dict) else {}
-    spec = _norm_spec({**base_spec, "quant": quant, "device": device})
+    spec = _norm_spec({**base_spec, "quant": quant, "device": device,
+                       "temperature": temperature, "top_p": top_p,
+                       "repetition_penalty": rep_pen})
     if quant != "auto":
         anchor = str(spec.get("variant") or "base")
         asize = str(spec.get("model_size") or "").strip().lower()
@@ -1578,6 +1575,8 @@ def voice_tts(payload: _VoiceTtsIn) -> Dict[str, Any]:
                 "library": lib}
     data = _p.load_data()
     data["tts"] = {"quant": quant, "device": device,
+                   "temperature": temperature, "top_p": top_p,
+                   "repetition_penalty": rep_pen,
                    "updated_at": datetime.now().isoformat(timespec="seconds")}
     _p.save_data(data)
     return {"ok": True, "seconds": res.get("seconds"),

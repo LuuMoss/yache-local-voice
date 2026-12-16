@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.1.7 — catalog-review compliance + echo & duplicate read-aloud fixes (2026-12-16)
+
+### Added
+- **Duplicate read-aloud safety net**: when context compression re-injects a recent reply under a new message id, the desktop frontend used to read it aloud a second time. The synthesis boundary now remembers the fingerprint of every text actually spoken; a byte-identical repeat within a 15-minute window is skipped (silent), so each reply is heard once. Only successful synthesis is recorded, and switching voice always re-speaks the text.
+
+### Fixed
+- **Wake-word echo no longer re-triggers the wake switch**: when read-aloud text contained the wake word, the plugin's own playback could trip the wake detector and flip the conversation wake back on. The gate is now wired to the current wake engine, multi-segment read-aloud keeps the detector covered for the whole queued burst, and a buffered tail can no longer leak past the deadline.
+
+### Changed
+- **Subprocess environment is a whitelist (catalog review)**: engine / STT / installer child processes now receive only the runtime variables they need (a fixed exact list + the `VA_` / `QWEN3_TTS_` / `HF_` / `CUDA_` / `PIP_` / `UV_` families + proxies); provider API keys and other host secrets no longer cross the spawn boundary.
+- **In-panel updater removed**: the official catalog pins an exact commit and forbids in-app self-update, so the update checker/button and its routes are gone; the footer version badge now reads from the official plugin registration. Upgrade via the plugin manager or by downloading the release zip.
+
 ## 0.1.6 — reliability hardening + Chinese-only read-aloud (2026-12-12)
 
 ### Added
