@@ -6,13 +6,19 @@ Bundles the local voice engines into a single plugin:
           fully offline, VRAM released after every playback. The TTS
           provider name stays ``qwen3-tts`` for host-config compatibility.
 - STT   : local faster-whisper (CPU int8), provider ``local-stt``.
-- Wake  : NOT owned by this plugin. The host's official built-in
-          wake word engine (sherpa-onnx KWS, ``wake_word.provider:
-          sherpa``) does the listening; the dashboard panel here only
-          exposes its official settings. An earlier release shipped a
-          plugin-side wake engine that wrote into core registries at
-          runtime — that core override was retired in 0.2.0 (catalog
-          rule 9); the earlier plugin-ized copy now rests outside the package.
+- Wake  : detection stays with the host's official built-in sherpa-onnx
+          KWS engine (``wake_word.provider: sherpa``); the dashboard panel
+          exposes its official settings. This plugin additionally carries a
+          Chinese-compatibility layer (``yache_engine/wake.py``): the
+          official engine hardcodes bpe tokenization, while the newer zh /
+          zh-en KWS models ship pinyin vocabularies with no bpe.model, so a
+          Chinese wake phrase would fail to build. The plugin wraps
+          ``sherpa_onnx.text2token`` at registration to fall back to ppinyin,
+          and because the plugin directory survives official upgrades the
+          Chinese wake word survives with it. An earlier release went
+          further and shipped a full plugin-side wake engine writing into
+          core registries at runtime; that heavier override was retired
+          (catalog rule 9) in favour of this lighter compatibility shim.
 
 All filesystem paths resolve through ``engine/paths.py``
 (env -> data file -> platform default). A missing engine returns control
@@ -99,11 +105,34 @@ def _register_impl(ctx) -> None:
         except Exception:
             pass
 
+    # Chinese wake-word compatibility, carried by the plugin so it survives
+    # official upgrades: the host's sherpa engine hardcodes bpe tokenization,
+    # but the newer zh / zh-en KWS models ship pinyin vocabularies with no
+    # bpe.model. Wrapping sherpa_onnx.text2token makes a Chinese wake phrase
+    # fall back to ppinyin. Fail-open; the in-tree engines.py patch (when
+    # present) stays as a second layer.
+    try:
+        from yache_engine import wake as _wake
+        if _wake.install():
+            try:
+                from yache_engine import logbox as _lx
+                _lx.get_logger().info(
+                    "wake compatibility: ppinyin fallback armed "
+                    "(Chinese wake word survives official upgrades)")
+            except Exception:
+                pass
+    except Exception:
+        try:
+            from yache_engine import logbox as _lx
+            _lx.get_logger().exception("wake compatibility install FAILED")
+        except Exception:
+            pass
+
     # Visible to the web half (dashboard/api.py) via the shared
     # engine.state module — feeds /health and the doctor "plugin" lamp.
     _state.mark_registered(
         tts="qwen3-tts", stt="local-stt", wake="sherpa (official built-in)",
-        version="0.1.7",
+        version="0.1.8",
     )
 
 

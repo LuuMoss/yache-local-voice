@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.8 — Chinese wake word carried by the plugin (2026-12-18)
+
+### Added
+- **Plugin-carried Chinese wake-word support**: the official sherpa-onnx KWS engine hardcodes bpe tokenization, but the newer Chinese and bilingual keyword models ship pinyin vocabularies without a bpe model. The plugin now wraps the tokenizer at registration and transparently falls back to the pinyin front-end when the bpe model is absent, so a Chinese wake phrase builds and listens correctly. Because the plugin directory is never touched by official upgrades, this fix survives them permanently; it is fail-open and idempotent, and models that do ship a bpe model are unaffected.
+
+### Changed
+- **Wake-word download source updated**: the Chinese wake model offered by the panel's auto-download is now the bilingual zh-en 3M package (2025-12-20) instead of the older wenetspeech-only 2024 package, so mixed Chinese/English wake phrases are supported out of the box.
+
+
 ## 0.1.7 — catalog-review compliance + echo & duplicate read-aloud fixes (2026-12-16)
 
 ### Added

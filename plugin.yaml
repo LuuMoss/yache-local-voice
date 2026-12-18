@@ -1,5 +1,5 @@
 name: yache-local-voice
-version: 0.1.7
+version: 0.1.8
 requires_hermes: '>=0.22.5'
 provides_middleware:
   - llm_request

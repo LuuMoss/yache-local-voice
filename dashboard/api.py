@@ -694,7 +694,8 @@ def wake_session_set(body: _WakeSessionIn) -> Dict[str, Any]:
 # Bilingual support falls out of the engine's two tokenizer shapes: a model
 # dir carrying bpe.model spells LATIN phrases (gigaspeech); a dir without it
 # has a pinyin token list and routes CJK phrases through ppinyin
-# (wenetspeech). Neither model handles the other script, so on save we
+# (wenetspeech / zh-en). Neither model handles the other script, so on
+# save we
 # auto-select the locally available model matching the phrase script (stored
 # under the official sub-key ``wake_word.sherpa.model_dir``; empty means the
 # official auto-download English model) and then build the REAL engine via
@@ -932,7 +933,7 @@ def wake_phrase_set(body: _WakePhraseIn) -> Dict[str, Any]:
         # bundled openwakeword (its one model already says exactly that,
         # host-supplied, we never touch it); any other phrase gets pointed
         # at the sherpa engine plus the KWS model for its script — English
-        # phrase -> gigaspeech, anything else -> wenetspeech — downloading
+        # phrase -> gigaspeech, anything else -> the bilingual zh-en model — downloading
         # the model on the spot when this machine has none.
         return {"ok": True, "verified": False, "attempts": [],
                 "model_changed": False, "apply": apply_hint,
@@ -991,7 +992,7 @@ def _wake_model_bridge(phrase: str) -> Dict[str, Any]:
         (English BPE) model. The host can auto-fetch this one itself but
         GitHub-direct only, no mirror, no resume — we own the download so
         it also works behind CN networks, and pin the official SHA256.
-      * anything else -> sherpa + the wenetspeech (pinyin) model, which
+      * anything else -> sherpa + the bilingual zh-en (pinyin) model, which
         the host NEVER fetches on its own: without this bridge a Chinese
         wake word simply stays silent on a fresh install.
 

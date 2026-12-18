@@ -1250,7 +1250,8 @@ def uninstall_gpu() -> Dict[str, Any]:
 # Why this exists at all (owner's matrix, 2026-11-20): the host's own
 # wake_word machinery auto-downloads ONLY the English gigaspeech model,
 # GitHub-direct with no mirror and no resume — and it NEVER fetches the
-# Chinese wenetspeech model, so a Chinese wake word on a fresh install
+# Chinese models (wenetspeech / the newer bilingual zh-en), so a Chinese
+# wake word on a fresh install
 # simply stays silent. The api save bridge calls HERE to fetch the right
 # model for the saved phrase's language, verify the official SHA256
 # (pinned below, straight from the release's checksum.txt), unpack into
@@ -1268,10 +1269,10 @@ WAKE_MODELS: Dict[str, Dict[str, Any]] = {
            "dir": "sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01",
            "bytes": 17626723,
            "sha": "f170013b4716e41b62b9bfd809687c207cef798ef9bc6534d524e17af9b6561a"},
-    "zh": {"file": "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01.tar.bz2",
-           "dir": "sherpa-onnx-kws-zipformer-wenetspeech-3.3M-2024-01-01",
-           "bytes": 32654866,
-           "sha": "b2f7c89690dc8ce4c6ed6afeab7cd800c36ad1421fb6b6302b4a4b194cf7f35f"},
+    "zh": {"file": "sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20.tar.bz2",
+           "dir": "sherpa-onnx-kws-zipformer-zh-en-3M-2025-12-20",
+           "bytes": 32885699,
+           "sha": "68447f4fbc67e70eee3a93961f36e81e98f47aef73ce7e7ca00885c6cd3616a6"},
 }
 
 
