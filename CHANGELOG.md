@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.9 — Catalog review: scoped wake fallback, explicit env whitelist, libsndfile provenance (2026-12-20)
+
+### Changed
+- **Wake-word fallback scoped to the plugin's own engine build**: the Chinese ppinyin fallback no longer rebinds `sherpa_onnx.text2token` process-wide at registration. It now subclasses the host's `_SherpaKwsEngine` — registered through the host's own documented re-export seam in `listener.py` ("_build_engine resolves the _PROVIDERS names on THIS module so a test (or plugin) can swap one engine") — and swaps the library function only for the duration of that build, restoring it immediately afterwards (`finally`). The core engine class is never modified; every other consumer in the process sees the untouched library function. Still fail-open and idempotent; models that ship a bpe model are unaffected.
+- **Worker environment: explicit variable selection**: the `HF_*`, `PIP_*` and `UV_*` whole-family prefixes are gone from the child-environment whitelist. Only variables some code in this repo actually reads now crosses the spawn boundary (`HF_ENDPOINT`, `HF_HOME`, `HF_HUB_CACHE`, `HF_HUB_OFFLINE`, `HF_HUB_DISABLE_XET`, `PIP_INDEX_URL`, `PIP_EXTRA_INDEX_URL`); the rest of those families — `HF_TOKEN` included — stay behind. The `UV_*` family had zero readers (the installer spawns pip, never uv) and was removed. The plugin's own `VA_*` / `QWEN3_TTS_*` / `CUDA_*` families are unchanged.
+
+### Added
+- **libsndfile build provenance**: `vendor/_soundfile_data/libsndfile_x64.dll` now carries a SLSA attestation. A new `verify-soundfile` CI job downloads the official `soundfile 0.14.0` win_amd64 wheel from PyPI (URL + SHA-256 pinned in the workflow) and requires the vendored DLL to be byte-identical to the wheel payload before attesting it; the vendored `soundfile.py`, `_soundfile.py` and `COPYING` match the same wheel byte-for-byte. The DLL is listed under `attested_binaries` in the catalog entry. The four engine DLLs are re-attested from the pinned commit by the same workflow run.
+
 ## 0.1.8 — Chinese wake word carried by the plugin (2026-12-18)
 
 ### Added

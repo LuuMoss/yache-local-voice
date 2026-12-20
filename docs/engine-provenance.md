@@ -58,9 +58,30 @@ Use CMake >= 4.0 (e.g. `pip install cmake`). Outputs land in `build\Release\`.
 - `ggml-cuda.dll` and the CUDA runtime DLLs — GPU users download the
   accelerator pack (`yache-cuda-windows-x64.zip`) from this repository's
   Releases; its checksum is pinned in `dashboard/download.py`.
-- `vendor/_soundfile_data/libsndfile_x64.dll` was removed in 0.1.1: the
-  host environment already provides Python `soundfile`, so the plugin uses
-  the host's copy instead of bundling its own.
+
+## libsndfile (the fifth vendored binary)
+
+`vendor/_soundfile_data/libsndfile_x64.dll` re-entered the tree in 0.1.6:
+the self-contained release layout ships its own `soundfile` stack because
+the desktop worker's Python carries zero third-party packages, and the
+stack must be able to load its own libsndfile.
+
+Provenance (0.1.9, catalog review): the DLL is **byte-identical** to the
+libsndfile payload of the official `soundfile-0.14.0-py2.py3-none-win_amd64`
+wheel on PyPI. The `verify-soundfile` CI job in `build-engine.yml`
+downloads that wheel (exact URL + SHA-256 `299491d3…453e` pinned in the
+workflow), byte-compares the whole vendored stack against it, and only
+then emits an SLSA attestation for the DLL; the catalog entry lists it
+under `attested_binaries`. `soundfile.py`, `_soundfile.py` and `COPYING`
+match the same wheel byte-for-byte; `_soundfile_data/__init__.py` is a
+one-line import shim (LF-normalized by git).
+
+```bash
+gh attestation verify vendor/_soundfile_data/libsndfile_x64.dll \
+    --repo LuuMoss/yache-local-voice \
+    --source-digest <release-commit-sha> \
+    --predicate-type https://slsa.dev/provenance/v1
+```
 
 ## The CUDA accelerator pack
 

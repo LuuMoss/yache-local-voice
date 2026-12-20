@@ -183,11 +183,25 @@ _MIN_ENV_EXACT = frozenset(x.upper() for x in (
     "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "WSS_PROXY",
     # Engine-specific
     "QWENTTS_CPP_LIBRARY",
+    # Third-party tool variables — explicit selection only (catalog review,
+    # 2026-12-19): the old HF_*/PIP_*/UV_* whole-family prefixes are gone.
+    # Each name below is read by code in this repo (or by the pip child the
+    # installer spawns); everything else in those families stays behind the
+    # boundary — HF_TOKEN included (a secret, and nothing here reads it).
+    #   HF_ENDPOINT / HF_HOME / HF_HUB_CACHE / HF_HUB_OFFLINE -> stt.py, api.py
+    #   HF_HUB_OFFLINE / HF_HUB_DISABLE_XET                   -> worker.py
+    #   PIP_INDEX_URL / PIP_EXTRA_INDEX_URL -> the installer's pip mirror
+    #       config (the first install attempt honours the user's mirror;
+    #       pip.ini files are read by pip from disk regardless of this env).
+    # The old UV_* family had zero readers: the installer spawns pip, never uv.
+    "HF_ENDPOINT", "HF_HOME", "HF_HUB_CACHE", "HF_HUB_OFFLINE",
+    "HF_HUB_DISABLE_XET",
+    "PIP_INDEX_URL", "PIP_EXTRA_INDEX_URL",
 ))
-# Config families the engine reads wholesale: VA_* (voice settings),
-# QWEN3_TTS_* (engine knobs), HF_* (hub cache/policy), CUDA_* (toolkit),
-# PIP_*/UV_* (installer children).
-_MIN_ENV_PREFIXES = ("VA_", "QWEN3_TTS_", "HF_", "CUDA_", "PIP_", "UV_")
+# Config families the plugin and its engine own outright: VA_* (voice
+# settings), QWEN3_TTS_* (engine knobs), CUDA_* (device selection read by
+# the CUDA runtime inside the worker child).
+_MIN_ENV_PREFIXES = ("VA_", "QWEN3_TTS_", "CUDA_")
 
 
 def minimal_env(python_path: Path | None = None, extra: dict | None = None) -> dict:

@@ -12,9 +12,14 @@ Bundles the local voice engines into a single plugin:
           Chinese-compatibility layer (``yache_engine/wake.py``): the
           official engine hardcodes bpe tokenization, while the newer zh /
           zh-en KWS models ship pinyin vocabularies with no bpe.model, so a
-          Chinese wake phrase would fail to build. The plugin wraps
-          ``sherpa_onnx.text2token`` at registration to fall back to ppinyin,
-          and because the plugin directory survives official upgrades the
+          Chinese wake phrase would fail to build. The plugin scopes the
+          ppinyin fallback to its own engine build: it subclasses the host's
+          ``_SherpaKwsEngine`` (registered through the host's own
+          re-export seam in ``listener.py``) and swaps
+          ``sherpa_onnx.text2token`` only for the duration of that build,
+          restoring the library function right after (see
+          ``yache_engine/wake.py``); and because
+          the plugin directory survives official upgrades the
           Chinese wake word survives with it. An earlier release went
           further and shipped a full plugin-side wake engine writing into
           core registries at runtime; that heavier override was retired
@@ -108,8 +113,9 @@ def _register_impl(ctx) -> None:
     # Chinese wake-word compatibility, carried by the plugin so it survives
     # official upgrades: the host's sherpa engine hardcodes bpe tokenization,
     # but the newer zh / zh-en KWS models ship pinyin vocabularies with no
-    # bpe.model. Wrapping sherpa_onnx.text2token makes a Chinese wake phrase
-    # fall back to ppinyin. Fail-open; the in-tree engines.py patch (when
+    # bpe.model. wake.install() scopes the ppinyin fallback to the plugin's
+    # own engine builds (library function swapped only during a build, then
+    # restored). Fail-open; the in-tree engines.py patch (when
     # present) stays as a second layer.
     try:
         from yache_engine import wake as _wake
@@ -132,7 +138,7 @@ def _register_impl(ctx) -> None:
     # engine.state module — feeds /health and the doctor "plugin" lamp.
     _state.mark_registered(
         tts="qwen3-tts", stt="local-stt", wake="sherpa (official built-in)",
-        version="0.1.8",
+        version="0.1.9",
     )
 
 

@@ -15,6 +15,11 @@ name: build-engine
 # lets CI inject the exact revision/date without a .git directory, keeping
 # the qt_version() handshake byte-identical to the upstream build. The
 # sanity-check step below enforces that handshake on the fresh build.
+#
+# The verify-soundfile job below covers the fifth vendored binary:
+# vendor/_soundfile_data/libsndfile_x64.dll is the libsndfile payload of the
+# official python-soundfile wheel — CI downloads that wheel (URL + SHA-256
+# pinned), byte-compares it against the vendored copy, and attests it.
 
 on:
   workflow_dispatch: {}
@@ -282,3 +287,67 @@ jobs:
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: dist-cuda-build/yache-cuda-windows-x64.zip
+
+  # ------------------------------------------------------------------
+  # libsndfile provenance (catalog review, 2026-12-19): the vendored
+  # vendor/_soundfile_data/libsndfile_x64.dll is the libsndfile payload of
+  # the official python-soundfile wheel (soundfile 0.14.0, win_amd64 — the
+  # wheel the plugin's release layout vendors its whole soundfile stack
+  # from). This job downloads that exact wheel from PyPI (URL + SHA-256
+  # pinned below), byte-compares the vendored stack against it, and then
+  # attests the DLL. If the vendored copy ever drifts from the official
+  # payload, the job fails loudly before any attestation is emitted.
+  # ------------------------------------------------------------------
+  verify-soundfile:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: download official soundfile 0.14.0 wheel (sha256 pinned)
+        run: |
+          set -euo pipefail
+          URL="https://files.pythonhosted.org/packages/ed/97/b39c18ac1df45e755ca22b8b00e872929da5d107998a207a5e4ac831bfda/soundfile-0.14.0-py2.py3-none-win_amd64.whl"
+          SHA="299491d3499460fb1b74bb4bd78b57ffc2d243a5fafa7b6ec1b264875c78453e"
+          curl -fSL --retry 3 -o soundfile.whl "$URL"
+          echo "$SHA  soundfile.whl" | sha256sum -c -
+          python -m zipfile -e soundfile.whl sf-wheel
+
+      - name: byte-compare vendored soundfile stack against the wheel
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, pathlib
+          def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          pairs = [
+              ("sf-wheel/_soundfile_data/libsndfile_x64.dll",
+               "vendor/_soundfile_data/libsndfile_x64.dll"),
+              ("sf-wheel/soundfile.py", "vendor/soundfile.py"),
+              ("sf-wheel/_soundfile.py", "vendor/_soundfile.py"),
+              ("sf-wheel/_soundfile_data/COPYING",
+               "vendor/_soundfile_data/COPYING"),
+          ]
+          bad = []
+          for wheel_f, vendored in pairs:
+              w, v = sha(wheel_f), sha(vendored)
+              tag = "MATCH  " if w == v else "DIFFER "
+              print(f"{tag} {vendored}  wheel={w[:16]}... vendored={v[:16]}...")
+              if w != v:
+                  bad.append(vendored)
+          # _soundfile_data/__init__.py is a one-line import shim; the
+          # vendored copy differs from the wheel only by LF-vs-CRLF line
+          # endings (git normalizes on checkout), so compare normalized.
+          def rd(p):
+              return pathlib.Path(p).read_bytes().replace(b"\r\n", b"\n")
+          ok = rd("sf-wheel/_soundfile_data/__init__.py") == rd("vendor/_soundfile_data/__init__.py")
+          print(("MATCH  " if ok else "DIFFER ") + "vendor/_soundfile_data/__init__.py (normalized)")
+          if not ok:
+              bad.append("vendor/_soundfile_data/__init__.py")
+          if bad:
+              raise SystemExit("BYTE-COMPARISON FAILED: " + "; ".join(bad))
+          print("vendored soundfile stack == official soundfile 0.14.0 win_amd64 wheel payload")
+          PY
+
+      - name: attest libsndfile (catalog gate)
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: vendor/_soundfile_data/libsndfile_x64.dll

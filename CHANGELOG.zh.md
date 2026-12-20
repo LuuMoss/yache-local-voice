@@ -1,5 +1,14 @@
 # 更新日志
 
+## [0.1.9] — 2026-12-20 目录审查三项整改：唤醒回退收口、环境白名单收细、libsndfile 来源证明
+
+### 变更
+- **中文唤醒回退收进插件自己的引擎构建窗口**：ppinyin 回退不再在注册时全局替换 `sherpa_onnx.text2token`，改为继承宿主 `_SherpaKwsEngine`（经 `listener.py` 官方重导出缝注册插件子类——宿主原话「_build_engine 在本模块解析类名，方便测试或插件换引擎」），仅在该次构建期间临时换上回退函数，构建立即还原（finally 保证）。核心引擎类一字未动，进程里其他所有使用者看到的都是未经改动的原函数。依旧 fail-open、幂等；自带 bpe 模型的模型不受影响。
+- **工人进程环境逐变量点名**：子进程环境白名单里的 `HF_*`、`PIP_*`、`UV_*` 整族前缀全部取消，只有仓库代码真正读取的变量才允许跨过启动边界（`HF_ENDPOINT`、`HF_HOME`、`HF_HUB_CACHE`、`HF_HUB_OFFLINE`、`HF_HUB_DISABLE_XET`、`PIP_INDEX_URL`、`PIP_EXTRA_INDEX_URL`），同族其余变量（含 `HF_TOKEN`）一律留在外面。`UV_*` 族零读者（安装器只起 pip 不起 uv）、整体移除。插件自有 `VA_*`/`QWEN3_TTS_*`/`CUDA_*` 三族不变。
+
+### 新增
+- **libsndfile 来源证明**：`vendor/_soundfile_data/libsndfile_x64.dll` 现在有 SLSA 认证。新增 `verify-soundfile` CI 作业：从 PyPI 下载官方 `soundfile 0.14.0` win_amd64 wheel（工作流钉死 URL + SHA-256），逐字节对撞确认该 DLL 与 wheel 内载荷一致后才出认证；随包 `soundfile.py`、`_soundfile.py`、`COPYING` 与同一 wheel 逐字节一致。该 DLL 已列入目录条目 `attested_binaries`；四个引擎 DLL 由同一次工作流在钉住的提交上重新出认证。
+
 ## [0.1.8] — 2026-12-18 中文唤醒词插件化承载
 
 ### 新增
