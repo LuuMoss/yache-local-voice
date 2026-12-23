@@ -39,6 +39,17 @@ if(DEFINED GGML_GIT_DIRTY AND GGML_GIT_DIRTY EQUAL 1)
     set(GGML_BUILD_COMMIT "${GGML_BUILD_COMMIT}-dirty")
 endif()
 
+# FORK PATCH (yache-local-voice): reproducible builds.  This vendored ggml
+# tree ships without its own .git, so the probes above walk *up* into the
+# parent repository and bake its per-commit short SHA (and the dirty flag)
+# into ggml-base.dll.  The DLL then differs on every parent commit, the
+# committed binary can never equal a rebuild at a later commit, and the
+# reproducible-build hard-match gate in build-engine.yml always fails.  Pin
+# the identity to the vendored qwentts.cpp snapshot SHA -- the same value the
+# workflow injects as QT_REVISION -- so ggml-base.dll is byte-identical no
+# matter which commit builds it.
+set(GGML_BUILD_COMMIT "6fae929")
+
 include(CheckIncludeFileCXX)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
