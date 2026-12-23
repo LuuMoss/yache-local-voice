@@ -330,14 +330,17 @@ def strip_english(text):
     """Remove Latin-script speech from text (Chinese-only mode net).
 
     Order matters: URLs/paths first (they carry slashes and dots), then
-    file names with extensions, then bare word runs. Cleanup collapses the
+    file names with extensions. Bare Latin word runs are KEPT (2026-12-23)
+    so English letters/words get read aloud. Cleanup collapses the
     punctuation holes the removals leave behind. CJK, digits and CJK
     punctuation survive untouched.
     """
     out = _ZH_STRIP_URL.sub(" ", text or "")
     out = _ZH_STRIP_PATH.sub(" ", out)
     out = _ZH_STRIP_FILE.sub(" ", out)
-    out = _ZH_STRIP_WORD.sub(" ", out)
+    # 2026-12-23 loosened per owner: bare Latin word runs are NO LONGER
+    # stripped, so English letters/words get read aloud. Only URL/path/filename
+    # are still stripped. _ZH_STRIP_WORD definition kept for a possible revert.
     out = _ZH_EMPTY_BRACKETS.sub("", out)
     out = re.sub(r"[ \t]{2,}", " ", out)
     out = _ZH_DUP_PUNCT.sub(r"\1", out)

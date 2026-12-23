@@ -1,11 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Chinese-only reply mode (owner-approved 2026-12-12).
+"""Chinese-first reply mode (owner-approved 2026-12-12).
 
 One switch — "skip_english" in yache-voice.json, flipped from the TTS
 settings panel — drives two halves:
 
 * Generation side (this module): an ``llm_request`` middleware appends a
-  pure-Chinese reply rule to the system message of every model call while
+  Chinese-first reply rule to the system message of every model call while
   the switch is ON. The check runs PER TURN, so flipping the toggle lands
   on the very next reply — no restart, no new session (that is why route B
   was chosen over a system-prompt section).
@@ -33,10 +33,10 @@ logger = logging.getLogger("yache.zh_reply")
 # Qwen3-family, zh-primary); the tiny English tag is for other models.
 _RULE = (
     "\n\n[yache 念读语言规则 | reply-language rule]\n"
-    "当前 TTS 念读模式 = 只出中文（skip_english 已开启）。从本回合起回复正文遵守：\n"
-    "1. 正文只用中文：不出现英文单词、英文句子、代码块、文件路径、命令、URL。\n"
-    "2. 数字保留阿拉伯数字（引擎念读正常）；百分号与单位用中文写法。\n"
-    "3. 要提到代码/文件/命令时，用中文描述其作用，不贴原文。\n"
+    "当前 TTS 念读模式 = 中文为主（skip_english 已开启）。从本回合起回复正文遵守：\n"
+    "1. 正文以中文为主；英文字母和单词（如 GPU、Python、API）可以出现，念读引擎会照念。\n"
+    "2. 网址、文件路径、代码块、命令原文仍然避免：要提及时用中文描述其作用，不贴原文。\n"
+    "3. 数字保留阿拉伯数字（引擎念读正常）；百分号与单位用中文写法。\n"
     "4. 只约束回复正文；工具调用参数不受影响。\n"
 )
 

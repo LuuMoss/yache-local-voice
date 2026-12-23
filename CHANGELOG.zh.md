@@ -6,6 +6,7 @@
 - **唤醒检测完全交还 Hermes（目录规则 9）**：插件自带的中文兼容层 `yache_engine/wake.py` 移除。它继承宿主 `_SherpaKwsEngine` 并在构建窗口临时替换 `sherpa_onnx.text2token`——属目录「禁运行时改核」规则不允许的原地重绑定。因此中文唤醒词在 Hermes 原生拼音分词落地（hermes-agent #110087 / #121650 / #124849）之前不受支持；英文唤醒词用官方引擎照常工作。唤醒检测、朗读门禁、唤醒短语/模型面板均不变——它们本就只跟宿主官方引擎打交道。
 - **面板文案随引擎现实更新**：唤醒词卡片标题从「唤醒词（中英双语）」改为「唤醒词（英文）」，双语标题、模型自动挑选文案与中文示例词随补丁一并移除。官方引擎的 BPE 前端本就拼不出汉字短语——中文短语现在在唤醒重新布防时以宿主自己的「拼不出」报告列为「听而不闻」，而不再靠已退役的补丁悄悄工作。英文 gigaspeech 模型仍是自动下载默认。
 - **libsndfile 改为 setup 时现取，不再提交二进制**：`vendor/_soundfile_data/libsndfile_x64.dll` 不再是树内二进制。新增 `yache_engine/libsndfile_setup.py`，从 SHA-256 钉死的官方 `soundfile 0.14.0` win_amd64 wheel 现取（PyPI 主源 + 清华镜像兜底；wheel 校验通过后才落 DLL），在插件注册时与 worker 导入 `soundfile` 之前各调一次。`verify-soundfile` CI 作业改为钉校验：验证钉死的 wheel、确认随包 `.py` 栈仍与之一致、把 wheel 内 DLL 落位到 setup 取用的位置并出认证。该 DLL 已从目录 `attested_binaries` 移除。
+- **念读语言开关语义放宽为「中文为主」**：开启中文回复模式后，模型仍以中文为主，但英文字母与单词（如 GPU、Python、API）允许出现在回复正文里，并由念读引擎照念——不再在合成前被静默剥掉。网址、文件路径、代码块与命令原文仍然剥除。生成端规则（`yache_engine/zh_reply.py`）、worker 合成前文本过滤（`yache_engine/worker.py`）与面板文案（中英双语）一并更新。
 
 ### 修复
 - **引擎 DLL 与 CI 构建对齐**：`build` 作业此前对提交的 `vendor/qwentts_cpp/lib/*.dll` 出认证，却从不与新构建比对（被认证的字节来自更早的提交）。四个 DLL 已用一次全新 `build-engine` 运行的产物重新提交，并新增硬比对闸：构建产物与提交件再不一致即作业失败——SLSA 认证从此名副其实。
