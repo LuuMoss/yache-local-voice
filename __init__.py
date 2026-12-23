@@ -110,7 +110,10 @@ def _register_impl(ctx) -> None:
     # synthesis never waits on a download; fail-soft — the worker
     # re-attempts at the moment it is needed (worker.py).
     try:
-        from yache_engine import libsndfile_setup as _snd
+        try:
+            from yache_engine import libsndfile_setup as _snd
+        except ImportError:
+            from .yache_engine import libsndfile_setup as _snd
         if not _snd.ensure_libsndfile():
             try:
                 from yache_engine import logbox as _lx
