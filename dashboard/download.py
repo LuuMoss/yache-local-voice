@@ -61,16 +61,17 @@ HF_ENDPOINTS = ["https://huggingface.co", "https://hf-mirror.com"]
 # Our GitHub release hosting the CUDA accelerator zip.  Reviewers: a
 # checksum fetched from the same source as the archive proves nothing, so
 # the pack's identity is pinned HERE in source — SHA-256 + exact byte size
-# — not read from a same-origin metadata.json at runtime.  The pack is a
-# versioned release asset under the plugin's v0.1.0 tag (not a moving
-# tag), built and SLSA-attested by the repo's own CI workflow
+# — not read from a same-origin metadata.json at runtime.  The pack lives
+# under the dedicated cuda-pack-v1 tag of the DSH-side repo (owner decision
+# 2026-12-07: separate tag namespace, not a plugin version tag); it is
+# built and SLSA-attested by LuuMoss/yache-local-voice CI
 # (.github/workflows/build-engine.yml, build-cuda-pack job).  Update both
 # constants together whenever the pack is rebuilt.
-GPU_REPO = "LuuMoss/yache-local-voice"
-GPU_TAG = "v0.1.1"
+GPU_REPO = "LuuMoss/dsh-yache-pet"
+GPU_TAG = "cuda-pack-v1"
 GPU_ASSET = "yache-cuda-windows-x64.zip"
-GPU_SHA256 = "1ca320a57126c62c50813c2f752b2855066ace244cb10835d36a4ed3f85b1d36"
-GPU_BYTES = 768440698
+GPU_SHA256 = "b9fca2c25083b8c400a0a89c2e67bb9d9ff233bab361367617fc8225af3acd41"
+GPU_BYTES = 768437785
 GPU_META = "metadata.json"   # kept in the release for bookkeeping only
 GPU_ENDPOINTS = ["https://github.com"]
 GPU_GITHUB = GPU_ENDPOINTS[0]      # the ramp-up-prone mainline (see pick)
