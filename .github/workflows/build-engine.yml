@@ -16,10 +16,12 @@ name: build-engine
 # the qt_version() handshake byte-identical to the upstream build. The
 # sanity-check step below enforces that handshake on the fresh build.
 #
-# The verify-soundfile job below covers the fifth vendored binary:
-# vendor/_soundfile_data/libsndfile_x64.dll is the libsndfile payload of the
-# official python-soundfile wheel — CI downloads that wheel (URL + SHA-256
-# pinned), byte-compares it against the vendored copy, and attests it.
+# The verify-soundfile job below covers the fifth binary: libsndfile. As of
+# 0.2.0 it is NOT vendored — yache_engine/libsndfile_setup.py fetches it at
+# setup from the SHA-256-pinned official python-soundfile wheel. The job
+# verifies that pinned wheel, confirms the committed .py soundfile stack still
+# matches it, places the wheel's DLL where the setup fetch puts it, and
+# attests it.
 
 on:
   workflow_dispatch: {}
@@ -54,10 +56,16 @@ jobs:
         run: python -m pip install --quiet cmake==4.4.5 ninja
 
       - name: configure
+        # -Brepro (dash, NOT /Brepro): the runner shell is git-bash (MSYS),
+        # which rewrites a leading-slash token like /Brepro into a Windows
+        # path ("C:/Program Files/Git/Brepro" — note the space), so link.exe
+        # receives two broken tokens and dies with LNK1104 during cmake's
+        # own compiler test. link.exe accepts the dash form, which MSYS left
+        # alone. /Brepro and -Brepro are the same option.
         run: >
           cmake -S third_party/qwentts.cpp -B build -A x64
           -DQWEN_SHARED=ON -DGGML_NATIVE=OFF
-          -DCMAKE_SHARED_LINKER_FLAGS=/Brepro -DCMAKE_EXE_LINKER_FLAGS=/Brepro
+          -DCMAKE_SHARED_LINKER_FLAGS=-Brepro -DCMAKE_EXE_LINKER_FLAGS=-Brepro
           -DQT_REVISION="$QT_REVISION" -DQT_DATE="$QT_DATE"
 
       - name: build
