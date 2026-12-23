@@ -958,6 +958,22 @@ def wake_phrase_set(body: _WakePhraseIn) -> Dict[str, Any]:
               if m["kind"] != want and _norm_dir(m["path"]) != _norm_dir(current)]
     order.append("")
 
+    # Verify-before-write, for real (owner, 2026-12-23): the host's phrase
+    # routing (wake_phrase_routes -> read_wake_agent) reads the phrase from
+    # the profile config FILE and ignores anything handed to the builder, so
+    # the verification below can only ever test the phrase that is in the
+    # file. Write the phrase under test FIRST (model_dir untouched), run the
+    # candidate loop against it, and roll both values back untouched when
+    # every candidate rejects it. Without this, a saved phrase the engine
+    # cannot spell locks every later save out: the verification kept
+    # rebuilding the unspellable old phrase and rejected the new one too.
+    old_phrase = str(wake.get("phrase") or "").strip()
+    old_model_dir = current
+    try:
+        _save_wake_phrase(phrase, None)
+    except Exception as exc:
+        return {"ok": False, "detail": f"config write failed: {exc}"}
+
     attempts: list[Dict[str, str]] = []
     chosen: Optional[str] = None
     for path in order:
@@ -968,6 +984,12 @@ def wake_phrase_set(body: _WakePhraseIn) -> Dict[str, Any]:
         attempts.append({"model": Path(path).name if path else "default",
                          "error": err})
     if chosen is None:
+        # Roll the pre-write back exactly. "" restores the unset/default
+        # phrase — read_wake_agent treats an empty phrase as unset.
+        try:
+            _save_wake_phrase(old_phrase, old_model_dir)
+        except Exception:  # best effort: the panel shows the rejection anyway
+            pass
         joined = "; ".join(f"[{a['model']}] {a['error']}" for a in attempts)
         return {"ok": False, "detail": joined or "engine rejected the phrase",
                 "attempts": attempts}

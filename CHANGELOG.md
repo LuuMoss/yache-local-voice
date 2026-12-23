@@ -9,6 +9,7 @@
 
 ### Fixed
 - **Engine DLLs now match what CI builds**: the `build` job previously attested the committed `vendor/qwentts_cpp/lib/*.dll` without ever comparing them against a fresh build (the attested bytes came from an older commit). The four DLLs are re-committed from a fresh `build-engine` run, and a new hard-match gate fails the job whenever the built DLLs differ from the committed ones — so the SLSA attestation genuinely describes the shipped binaries.
+- **Wake-phrase saves no longer lock out behind an unspellable phrase**: the panel's verify-before-write was verifying the phrase already in the config, not the phrase being saved — the host's phrase routing reads the config file and ignores the builder argument. Once an unspellable phrase was saved, *every* later save failed whatever was typed (the verification kept rebuilding the unspellable old phrase). The save now writes the phrase under test first (model dir untouched), verifies the candidate models against it, and rolls the phrase and model dir back untouched when every candidate rejects it.
 
 ### Removed
 - **Release assets out of the install tree**: the seven historical plugin zips + SHA256SUMS under `release-assets/` (v0.1.3–v0.1.9) are no longer tracked in git — they live on GitHub Releases. The in-app updater is already gone (the catalog bans self-updaters), so nothing referenced them.
