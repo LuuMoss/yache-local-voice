@@ -5,6 +5,12 @@ logs/
 *.bak
 .DS_Store
 
-# GitHub Release 资产本地副本。插件 zip + SHA256SUMS 进 git（小文件，
-# 在线更新器靠它们在 jsDelivr/raw 上裸连下载）；GPU 大包只进 Release。
-release-assets/v*/yache-cuda-accel-*.zip
+# GitHub Release 资产本地副本。在线更新器已为目录构建移除（目录规则禁
+# self-updater），release zip + SHA256SUMS 只存 GitHub Releases，整棵本地
+# 副本树不再进安装树（catalog review 2026-12-23 条 3）。
+release-assets/
+
+# libsndfile 不再提交二进制：setup 时从 SHA-256 钉死的官方 soundfile wheel
+# 现取（yache_engine/libsndfile_setup.py），取回的 DLL 不进 git
+# （catalog review 2026-12-23 条 4）。
+vendor/_soundfile_data/libsndfile_x64.dll

@@ -6,24 +6,17 @@ Bundles the local voice engines into a single plugin:
           fully offline, VRAM released after every playback. The TTS
           provider name stays ``qwen3-tts`` for host-config compatibility.
 - STT   : local faster-whisper (CPU int8), provider ``local-stt``.
-- Wake  : detection stays with the host's official built-in sherpa-onnx
-          KWS engine (``wake_word.provider: sherpa``); the dashboard panel
-          exposes its official settings. This plugin additionally carries a
-          Chinese-compatibility layer (``yache_engine/wake.py``): the
-          official engine hardcodes bpe tokenization, while the newer zh /
-          zh-en KWS models ship pinyin vocabularies with no bpe.model, so a
-          Chinese wake phrase would fail to build. The plugin scopes the
-          ppinyin fallback to its own engine build: it subclasses the host's
-          ``_SherpaKwsEngine`` (registered through the host's own
-          re-export seam in ``listener.py``) and swaps
-          ``sherpa_onnx.text2token`` only for the duration of that build,
-          restoring the library function right after (see
-          ``yache_engine/wake.py``); and because
-          the plugin directory survives official upgrades the
-          Chinese wake word survives with it. An earlier release went
-          further and shipped a full plugin-side wake engine writing into
-          core registries at runtime; that heavier override was retired
-          (catalog rule 9) in favour of this lighter compatibility shim.
+- Wake  : detection stays entirely with the host's official built-in
+          sherpa-onnx KWS engine (``wake_word.provider: sherpa``); the
+          dashboard panel exposes its official settings. An earlier release
+          carried a plugin-side Chinese-compatibility shim
+          (``yache_engine/wake.py``) that subclassed the host's
+          ``_SherpaKwsEngine`` to add a ppinyin fallback; that override was
+          retired (catalog rule 9 — no in-place core rebinding) in favour of
+          leaving wake detection to Hermes. Chinese wake phrases are
+          therefore unsupported until Hermes ships native pinyin
+          tokenization (hermes-agent #110087 / #121650 / #124849); English
+          phrases work with the stock engine today.
 
 All filesystem paths resolve through ``engine/paths.py``
 (env -> data file -> platform default). A missing engine returns control
@@ -110,27 +103,26 @@ def _register_impl(ctx) -> None:
         except Exception:
             pass
 
-    # Chinese wake-word compatibility, carried by the plugin so it survives
-    # official upgrades: the host's sherpa engine hardcodes bpe tokenization,
-    # but the newer zh / zh-en KWS models ship pinyin vocabularies with no
-    # bpe.model. wake.install() scopes the ppinyin fallback to the plugin's
-    # own engine builds (library function swapped only during a build, then
-    # restored). Fail-open; the in-tree engines.py patch (when
-    # present) stays as a second layer.
+    # libsndfile setup-time fetch (catalog review 2026-12-23): libsndfile
+    # is NOT a committed binary any more — it is fetched from the
+    # SHA-256-pinned official soundfile wheel on first need (see
+    # yache_engine/libsndfile_setup.py). Fetch early here so the first
+    # synthesis never waits on a download; fail-soft — the worker
+    # re-attempts at the moment it is needed (worker.py).
     try:
-        from yache_engine import wake as _wake
-        if _wake.install():
+        from yache_engine import libsndfile_setup as _snd
+        if not _snd.ensure_libsndfile():
             try:
                 from yache_engine import logbox as _lx
-                _lx.get_logger().info(
-                    "wake compatibility: ppinyin fallback armed "
-                    "(Chinese wake word survives official upgrades)")
+                _lx.get_logger().warning(
+                    "libsndfile fetch failed at registration — it will be "
+                    "retried when the TTS worker first loads")
             except Exception:
                 pass
     except Exception:
         try:
             from yache_engine import logbox as _lx
-            _lx.get_logger().exception("wake compatibility install FAILED")
+            _lx.get_logger().exception("libsndfile setup FAILED")
         except Exception:
             pass
 
@@ -138,7 +130,7 @@ def _register_impl(ctx) -> None:
     # engine.state module — feeds /health and the doctor "plugin" lamp.
     _state.mark_registered(
         tts="qwen3-tts", stt="local-stt", wake="sherpa (official built-in)",
-        version="0.1.9",
+        version="0.2.0",
     )
 
 

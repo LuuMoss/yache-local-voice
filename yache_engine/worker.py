@@ -793,6 +793,23 @@ def _get_model(spec=None):
                               file=sys.stderr, flush=True)
                 except OSError:
                     pass
+            # libsndfile setup-time fetch (catalog review 2026-12-23):
+            # libsndfile is no longer a committed binary — make sure the
+            # SHA-256-pinned official wheel's DLL is in place BEFORE
+            # soundfile is imported (faster_qwen3_tts imports soundfile at
+            # top level, which dlopens vendor/_soundfile_data/libsndfile).
+            # Idempotent + fail-soft; if the fetch fails the import below
+            # raises its own clear OSError and the panel shows the cause.
+            try:
+                import libsndfile_setup as _snd_setup        # direct-script
+            except ImportError:
+                from . import libsndfile_setup as _snd_setup  # package mode
+            try:
+                _snd_setup.ensure_libsndfile(log=lambda m: print(
+                    f"[yache-voice] {m}", file=sys.stderr, flush=True))
+            except Exception as _snd_exc:
+                print(f"[yache-voice] libsndfile setup skipped: {_snd_exc}",
+                      file=sys.stderr, flush=True)
             from faster_qwen3_tts import FasterQwen3TTS
             if backend == "cpu":
                 os.environ["GGML_BACKEND"] = "CPU"

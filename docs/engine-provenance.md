@@ -59,22 +59,29 @@ Use CMake >= 4.0 (e.g. `pip install cmake`). Outputs land in `build\Release\`.
   accelerator pack (`yache-cuda-windows-x64.zip`) from this repository's
   Releases; its checksum is pinned in `dashboard/download.py`.
 
-## libsndfile (the fifth vendored binary)
+## libsndfile (fetched at setup, not a committed binary)
 
-`vendor/_soundfile_data/libsndfile_x64.dll` re-entered the tree in 0.1.6:
-the self-contained release layout ships its own `soundfile` stack because
-the desktop worker's Python carries zero third-party packages, and the
-stack must be able to load its own libsndfile.
+As of 0.2.0 (catalog review) `vendor/_soundfile_data/libsndfile_x64.dll`
+is **no longer committed in the tree**. The self-contained release layout
+still ships the `soundfile` stack (the desktop worker's Python carries zero
+third-party packages), but the libsndfile DLL is now fetched on demand by
+`yache_engine/libsndfile_setup.py`: it downloads the official
+`soundfile-0.14.0-py2.py3-none-win_amd64` wheel from PyPI (Tsinghua mirror
+as fallback) and writes the DLL only after the wheel's SHA-256
+`299491d3…453e` — pinned both in the workflow and in the setup module —
+verifies. The fetch runs at plugin registration and again in the worker
+right before `soundfile` is imported, so a first synthesis can never
+silently lack its codec.
 
-Provenance (0.1.9, catalog review): the DLL is **byte-identical** to the
-libsndfile payload of the official `soundfile-0.14.0-py2.py3-none-win_amd64`
-wheel on PyPI. The `verify-soundfile` CI job in `build-engine.yml`
-downloads that wheel (exact URL + SHA-256 `299491d3…453e` pinned in the
-workflow), byte-compares the whole vendored stack against it, and only
-then emits an SLSA attestation for the DLL; the catalog entry lists it
-under `attested_binaries`. `soundfile.py`, `_soundfile.py` and `COPYING`
-match the same wheel byte-for-byte; `_soundfile_data/__init__.py` is a
-one-line import shim (LF-normalized by git).
+Provenance check: the `verify-soundfile` CI job in `build-engine.yml`
+downloads that same wheel (exact URL + SHA-256 pinned), verifies the hash,
+confirms the committed `.py` stack (`soundfile.py`, `_soundfile.py`,
+`COPYING`, `_soundfile_data/__init__.py`) still matches the wheel
+byte-for-byte, places the wheel's DLL where the setup fetch puts it, and
+emits an SLSA attestation for it. The DLL is deliberately **not** listed
+under the catalog's `attested_binaries` (it is not a committed binary);
+the attestation remains a verifiable provenance record for the fetched
+bytes.
 
 ```bash
 gh attestation verify vendor/_soundfile_data/libsndfile_x64.dll \

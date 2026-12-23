@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.2.0 — Catalog review: retire the wake shim, CI-matched engine DLLs, release assets out of tree, libsndfile fetched at setup (2026-12-23)
+
+### Changed
+- **Wake detection left entirely to Hermes (catalog rule 9)**: the plugin-side Chinese-compatibility shim `yache_engine/wake.py` is removed. It subclassed the host's `_SherpaKwsEngine` and swapped `sherpa_onnx.text2token` during its build window — an in-place core rebind the catalog's "no runtime overrides" rule does not allow. Chinese wake phrases are therefore unsupported until Hermes ships native pinyin tokenization (hermes-agent #110087 / #121650 / #124849); English phrases work with the stock engine today. Wake detection, the read-aloud wake gate and the wake-phrase / wake-model panels are unchanged — they always talked to the host's official engine.
+- **libsndfile is fetched at setup, not committed**: `vendor/_soundfile_data/libsndfile_x64.dll` is no longer a binary in the tree. The new `yache_engine/libsndfile_setup.py` fetches it from the SHA-256-pinned official `soundfile 0.14.0` win_amd64 wheel (PyPI primary, Tsinghua mirror fallback; the DLL is written only after the wheel's SHA-256 verifies) and runs at plugin registration and again in the worker right before `soundfile` is imported. The `verify-soundfile` CI job becomes a pin-validity check: it verifies the pinned wheel, confirms the committed `.py` stack still matches it, places the wheel's DLL where the setup fetch puts it, and attests it. The DLL is removed from the catalog's `attested_binaries`.
+
+### Fixed
+- **Engine DLLs now match what CI builds**: the `build` job previously attested the committed `vendor/qwentts_cpp/lib/*.dll` without ever comparing them against a fresh build (the attested bytes came from an older commit). The four DLLs are re-committed from a fresh `build-engine` run, and a new hard-match gate fails the job whenever the built DLLs differ from the committed ones — so the SLSA attestation genuinely describes the shipped binaries.
+
+### Removed
+- **Release assets out of the install tree**: the seven historical plugin zips + SHA256SUMS under `release-assets/` (v0.1.3–v0.1.9) are no longer tracked in git — they live on GitHub Releases. The in-app updater is already gone (the catalog bans self-updaters), so nothing referenced them.
+
 ## 0.1.9 — Catalog review: scoped wake fallback, explicit env whitelist, libsndfile provenance (2026-12-20)
 
 ### Changed

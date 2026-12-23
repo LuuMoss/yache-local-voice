@@ -57,6 +57,7 @@ jobs:
         run: >
           cmake -S third_party/qwentts.cpp -B build -A x64
           -DQWEN_SHARED=ON -DGGML_NATIVE=OFF
+          -DCMAKE_SHARED_LINKER_FLAGS=/Brepro -DCMAKE_EXE_LINKER_FLAGS=/Brepro
           -DQT_REVISION="$QT_REVISION" -DQT_DATE="$QT_DATE"
 
       - name: build
@@ -91,6 +92,45 @@ jobs:
         with:
           name: engine-dlls-fresh
           path: dist/
+
+      # Hard-match gate (catalog review 2026-12-23, item 2): the committed
+      # vendored DLLs must be byte-identical to what this workflow builds,
+      # so the attestation below genuinely describes the shipped binaries
+      # (previously CI attested stale committed bytes that no fresh build
+      # reproduced). The artifact above uploads BEFORE this gate so a
+      # mismatch still leaves the fresh DLLs downloadable: re-run, then
+      # commit engine-dlls-fresh over vendor/qwentts_cpp/lib/.
+      - name: hard-match built DLLs against committed vendored DLLs
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import hashlib, struct, sys
+          def sha(b): return hashlib.sha256(b).hexdigest()
+          def no_ts(b):
+              # Zero the 4-byte COFF TimeDateStamp so a pure link-time
+              # difference is not counted as a mismatch. The compiled code
+              # itself is deterministic: no __DATE__/__TIME__ in the source,
+              # version strings injected via QT_REVISION/QT_DATE, and the
+              # build links with /Brepro for reproducible output.
+              b = bytearray(b)
+              pe = struct.unpack_from("<I", b, 0x3C)[0]
+              struct.pack_into("<I", b, pe + 8, 0)
+              return bytes(b)
+          bad = []
+          for n in ("ggml-base", "ggml-cpu", "ggml", "qwen"):
+              built = open(f"dist/{n}.dll", "rb").read()
+              vend  = open(f"vendor/qwentts_cpp/lib/{n}.dll", "rb").read()
+              if sha(built) == sha(vend):
+                  print(f"MATCH(raw)       {n}.dll  {sha(built)[:16]}...")
+              elif sha(no_ts(built)) == sha(no_ts(vend)):
+                  print(f"MATCH(no-tstamp) {n}.dll  {sha(built)[:16]}... (link-time only)")
+              else:
+                  print(f"MISMATCH         {n}.dll  built={sha(built)[:16]}... vend={sha(vend)[:16]}...", file=sys.stderr)
+                  bad.append(n)
+          if bad:
+              sys.exit("::error::built DLLs differ from committed (beyond link timestamp) - commit the engine-dlls-fresh artifact over vendor/qwentts_cpp/lib/: " + ", ".join(bad))
+          print("all four engine DLLs match the committed vendored copies")
+          PY
 
       - name: attest vendored DLLs (catalog gate)
         uses: actions/attest-build-provenance@v2
@@ -289,14 +329,14 @@ jobs:
           subject-path: dist-cuda-build/yache-cuda-windows-x64.zip
 
   # ------------------------------------------------------------------
-  # libsndfile provenance (catalog review, 2026-12-19): the vendored
-  # vendor/_soundfile_data/libsndfile_x64.dll is the libsndfile payload of
-  # the official python-soundfile wheel (soundfile 0.14.0, win_amd64 — the
-  # wheel the plugin's release layout vendors its whole soundfile stack
-  # from). This job downloads that exact wheel from PyPI (URL + SHA-256
-  # pinned below), byte-compares the vendored stack against it, and then
-  # attests the DLL. If the vendored copy ever drifts from the official
-  # payload, the job fails loudly before any attestation is emitted.
+  # libsndfile provenance (catalog review 2026-12-23, item 4): libsndfile
+  # is NO LONGER a committed binary. The plugin fetches it at setup time
+  # from the SHA-256-pinned official python-soundfile 0.14.0 win_amd64
+  # wheel (yache_engine/libsndfile_setup.py). This job is the pin-validity
+  # check: download that exact wheel, verify its SHA-256, confirm the
+  # committed soundfile stack (.py files) still matches the wheel, place
+  # the wheel DLL where the setup fetch would put it, and attest that
+  # DLL - so the fetched bytes carry a verifiable provenance.
   # ------------------------------------------------------------------
   verify-soundfile:
     runs-on: ubuntu-latest
@@ -312,15 +352,15 @@ jobs:
           echo "$SHA  soundfile.whl" | sha256sum -c -
           python -m zipfile -e soundfile.whl sf-wheel
 
-      - name: byte-compare vendored soundfile stack against the wheel
+      - name: confirm committed soundfile stack matches the pinned wheel
         run: |
           set -euo pipefail
           python - <<'PY'
           import hashlib, pathlib
           def sha(p): return hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()
+          # libsndfile_x64.dll is fetched at setup (not committed), so it is
+          # NOT compared here; the committed .py stack still must match.
           pairs = [
-              ("sf-wheel/_soundfile_data/libsndfile_x64.dll",
-               "vendor/_soundfile_data/libsndfile_x64.dll"),
               ("sf-wheel/soundfile.py", "vendor/soundfile.py"),
               ("sf-wheel/_soundfile.py", "vendor/_soundfile.py"),
               ("sf-wheel/_soundfile_data/COPYING",
@@ -344,10 +384,16 @@ jobs:
               bad.append("vendor/_soundfile_data/__init__.py")
           if bad:
               raise SystemExit("BYTE-COMPARISON FAILED: " + "; ".join(bad))
-          print("vendored soundfile stack == official soundfile 0.14.0 win_amd64 wheel payload")
+          print("committed soundfile stack == official soundfile 0.14.0 win_amd64 wheel payload")
           PY
 
-      - name: attest libsndfile (catalog gate)
+      - name: place the wheel DLL where the setup fetch puts it
+        run: |
+          set -euo pipefail
+          cp sf-wheel/_soundfile_data/libsndfile_x64.dll vendor/_soundfile_data/libsndfile_x64.dll
+          sha256sum vendor/_soundfile_data/libsndfile_x64.dll
+
+      - name: attest libsndfile (fetched-at-setup provenance)
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: vendor/_soundfile_data/libsndfile_x64.dll

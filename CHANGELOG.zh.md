@@ -1,5 +1,17 @@
 # 更新日志
 
+## [0.2.0] — 2026-12-23 目录审查整改：唤醒补丁交还 Hermes、引擎 DLL 与 CI 构建对齐、发布资产出树、libsndfile 改 setup 现取
+
+### 变更
+- **唤醒检测完全交还 Hermes（目录规则 9）**：插件自带的中文兼容层 `yache_engine/wake.py` 移除。它继承宿主 `_SherpaKwsEngine` 并在构建窗口临时替换 `sherpa_onnx.text2token`——属目录「禁运行时改核」规则不允许的原地重绑定。因此中文唤醒词在 Hermes 原生拼音分词落地（hermes-agent #110087 / #121650 / #124849）之前不受支持；英文唤醒词用官方引擎照常工作。唤醒检测、朗读门禁、唤醒短语/模型面板均不变——它们本就只跟宿主官方引擎打交道。
+- **libsndfile 改为 setup 时现取，不再提交二进制**：`vendor/_soundfile_data/libsndfile_x64.dll` 不再是树内二进制。新增 `yache_engine/libsndfile_setup.py`，从 SHA-256 钉死的官方 `soundfile 0.14.0` win_amd64 wheel 现取（PyPI 主源 + 清华镜像兜底；wheel 校验通过后才落 DLL），在插件注册时与 worker 导入 `soundfile` 之前各调一次。`verify-soundfile` CI 作业改为钉校验：验证钉死的 wheel、确认随包 `.py` 栈仍与之一致、把 wheel 内 DLL 落位到 setup 取用的位置并出认证。该 DLL 已从目录 `attested_binaries` 移除。
+
+### 修复
+- **引擎 DLL 与 CI 构建对齐**：`build` 作业此前对提交的 `vendor/qwentts_cpp/lib/*.dll` 出认证，却从不与新构建比对（被认证的字节来自更早的提交）。四个 DLL 已用一次全新 `build-engine` 运行的产物重新提交，并新增硬比对闸：构建产物与提交件再不一致即作业失败——SLSA 认证从此名副其实。
+
+### 移除
+- **发布资产移出安装树**：`release-assets/` 下七份历史插件 zip + SHA256SUMS（v0.1.3–v0.1.9）不再被 git 跟踪——它们存于 GitHub Releases。应用内更新器早已移除（目录禁 self-updater），无任何代码引用它们。
+
 ## [0.1.9] — 2026-12-20 目录审查三项整改：唤醒回退收口、环境白名单收细、libsndfile 来源证明
 
 ### 变更
