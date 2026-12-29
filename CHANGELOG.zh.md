@@ -1,5 +1,14 @@
 # 更新日志
 
+## [0.2.1] — 2026-12-29 目录审查第三轮：libsndfile 单源下载、错误日志圈回自家、网络披露如实化
+
+### 变更
+- **libsndfile 只从官方 PyPI 现取**：`yache_engine/libsndfile_setup.py` 的清华镜像兜底腿移除。SHA-256 钉死的 `soundfile-0.14.0` win_amd64 wheel 现在只走官方 `files.pythonhosted.org` 单腿；钉值与「校验通过才落盘」行为不变。拉取失败如实报错，不再换源——镜像可能给出另一索引的字节。
+- **网络披露如实化**：README 不再宣称「背后不拉任何东西」——明写那一次自动的 setup 拉取（插件注册时取 SHA 钉死的官方 soundfile wheel，DLL 仍缺时 worker 首合成前重试）与四次按键下载（TTS 模型、CUDA 加速包、ASR 环境、STT 模型）。`plugin.yaml` 描述同因去掉「完全离线」字样；`docs/engine-provenance.md` 同步去掉镜像说法。
+
+### 修复
+- **全局错误网圈回自家插件**：`hookGlobalErrorNet` 此前把共享桌面窗口里的每一个 `error` / `unhandledrejection` 都记进插件调试日志——连宿主自己和其他插件的错也一并记下。现在只记录来源文件/堆栈/消息里带 "yache" 的事件，其余静默放过。
+
 ## [0.2.0] — 2026-12-23 目录审查整改：唤醒补丁交还 Hermes、引擎 DLL 与 CI 构建对齐、发布资产出树、libsndfile 改 setup 现取
 
 ### 变更

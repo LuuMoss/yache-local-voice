@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 — Catalog review round 3: single-source libsndfile download, plugin-scoped error log, honest network disclosure (2026-12-29)
+
+### Changed
+- **libsndfile is fetched from official PyPI only**: the Tsinghua mirror fallback leg of `yache_engine/libsndfile_setup.py` is removed. The SHA-256-pinned `soundfile-0.14.0` win_amd64 wheel is now fetched from the official `files.pythonhosted.org` path alone; the pin and the write-after-verification behaviour are unchanged. A failed fetch reports failure instead of switching sources — a mirror could once have served bytes from a different index.
+- **The network disclosure describes the real behaviour**: the README no longer claims "nothing is fetched behind your back". It now names the one automatic setup fetch (the SHA-pinned official soundfile wheel at plugin registration, retried in the worker right before first synthesis if the DLL is still missing) and the four user-clicked fetches (TTS model, CUDA acceleration pack, ASR environment, STT model). The `plugin.yaml` description drops "Fully offline" for the same reason, and `docs/engine-provenance.md` drops the mirror wording.
+
+### Fixed
+- **The global error net is scoped back to this plugin**: `hookGlobalErrorNet` logged every `error` / `unhandledrejection` on the shared desktop window into the plugin's debug log — including the host's own and other plugins' errors. It now records only events whose source file, stack or message mentions "yache"; everything else passes silently.
+
 ## 0.2.0 — Catalog review: retire the wake shim, CI-matched engine DLLs, release assets out of tree, libsndfile fetched at setup (2026-12-23)
 
 ### Changed

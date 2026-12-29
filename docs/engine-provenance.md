@@ -66,8 +66,9 @@ is **no longer committed in the tree**. The self-contained release layout
 still ships the `soundfile` stack (the desktop worker's Python carries zero
 third-party packages), but the libsndfile DLL is now fetched on demand by
 `yache_engine/libsndfile_setup.py`: it downloads the official
-`soundfile-0.14.0-py2.py3-none-win_amd64` wheel from PyPI (Tsinghua mirror
-as fallback) and writes the DLL only after the wheel's SHA-256
+`soundfile-0.14.0-py2.py3-none-win_amd64` wheel from PyPI (the official
+`files.pythonhosted.org` path only — the mirror fallback was removed by
+catalog review) and writes the DLL only after the wheel's SHA-256
 `299491d3…453e` — pinned both in the workflow and in the setup module —
 verifies. The fetch runs at plugin registration and again in the worker
 right before `soundfile` is imported, so a first synthesis can never

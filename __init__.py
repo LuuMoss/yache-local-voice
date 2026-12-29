@@ -133,7 +133,7 @@ def _register_impl(ctx) -> None:
     # engine.state module — feeds /health and the doctor "plugin" lamp.
     _state.mark_registered(
         tts="qwen3-tts", stt="local-stt", wake="sherpa (official built-in)",
-        version="0.2.0",
+        version="0.2.1",
     )
 
 

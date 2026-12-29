@@ -28,9 +28,10 @@ It is called from two places:
   last line of defence for a fresh/offline-first-start install; the worker
   process re-attempts the fetch at the moment it is actually needed.
 
-Two legs (PyPI primary, Tsinghua mirror fallback) so the download survives
-mainland-network flakiness; both are checked against the SAME pinned SHA,
-so the mirror can never substitute different bytes.
+One leg — the official PyPI ``files.pythonhosted.org`` path only (catalog
+review 2026-12-28 removed the Tsinghua mirror fallback). The bytes are
+still checked against the pinned SHA-256; a failed fetch reports failure
+instead of substituting another source.
 """
 from __future__ import annotations
 
@@ -48,14 +49,13 @@ _WHEEL_PATH = (
     "soundfile-0.14.0-py2.py3-none-win_amd64.whl"
 )
 _WHEEL_URLS = (
-    "https://files.pythonhosted.org/" + _WHEEL_PATH,          # primary (PyPI)
-    "https://pypi.tuna.tsinghua.edu.cn/" + _WHEEL_PATH,       # CN mirror
+    "https://files.pythonhosted.org/" + _WHEEL_PATH,          # official PyPI
 )
 _WHEEL_SHA256 = "299491d3499460fb1b74bb4bd78b57ffc2d243a5fafa7b6ec1b264875c78453e"
 _DLL_MEMBER = "_soundfile_data/libsndfile_x64.dll"   # path inside the wheel
 _DLL_NAME = "libsndfile_x64.dll"
-_TIMEOUT = 60          # seconds per read (wheel is ~2 MB, slow CN links ok)
-_RETRIES = 2           # attempts per leg
+_TIMEOUT = 60          # seconds per read (wheel is ~2 MB)
+_RETRIES = 2           # attempts per URL
 
 
 def _target_path() -> str:
@@ -118,7 +118,7 @@ def ensure_libsndfile(log=None) -> bool:
                     _download(url, wheel)
                     ok = True
                     break
-                except Exception as exc:  # noqa: BLE001 — leg-level failover
+                except Exception as exc:  # noqa: BLE001 — retry on transient errors
                     log(f"  leg {url.split('/')[2]} attempt {attempt} failed: {exc}")
             if not ok:
                 continue
@@ -139,7 +139,7 @@ def ensure_libsndfile(log=None) -> bool:
             os.replace(wheel + ".dll", target)  # atomic on same volume
             log(f"  libsndfile fetched + SHA-verified -> {target}")
             return True
-        log("  every wheel leg failed — libsndfile not placed")
+        log("  wheel download failed — libsndfile not placed")
         return False
     except Exception as exc:  # noqa: BLE001 — never break the caller
         log(f"  ensure_libsndfile error: {exc}")

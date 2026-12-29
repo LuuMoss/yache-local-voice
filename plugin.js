@@ -50,13 +50,31 @@ function dbg(where, detail) {
   try { c.rest('/debug', { method: 'POST', body: { msg }, timeoutMs: 2500 }).catch(() => {}); }
   catch (e) { /* diagnostics never raise */ }
 }
+// Catalog review 2026-12-28: the desktop window is shared with the host
+// and every other plugin, so the global net must only record errors that
+// are attributable to THIS plugin. Attribution is a simple heuristic: the
+// event's source file / stack / message must mention "yache" (our plugin
+// id, file paths and log lines all do). Everything else passes silently.
+function _yacheOwns(ev) {
+  try {
+    const e = (ev && (ev.error || ev.reason)) || null;
+    const blob = [
+      (ev && ev.filename) || '',
+      (e && e.stack) || '',
+      (e && e.message) || '',
+      (typeof e === 'string' ? e : ''),
+      (ev && ev.message) || '',
+    ].join('\n');
+    return /yache/i.test(blob);
+  } catch (err) { return false; }
+}
 function hookGlobalErrorNet() {
   if (typeof window === 'undefined' || window.__yacheVoiceDbgNet) return;
   window.__yacheVoiceDbgNet = true;
   window.addEventListener('error',
-    (ev) => dbg('window.error', (ev && (ev.error || ev.message)) || 'unknown'));
+    (ev) => { if (_yacheOwns(ev)) dbg('window.error', (ev && (ev.error || ev.message)) || 'unknown'); });
   window.addEventListener('unhandledrejection',
-    (ev) => dbg('unhandledrejection', (ev && ev.reason) || 'unknown'));
+    (ev) => { if (_yacheOwns(ev)) dbg('unhandledrejection', (ev && ev.reason) || 'unknown'); });
 }
 
 const LOCALES = {
@@ -2944,7 +2962,7 @@ export default {
   description: 'Status-bar console for the Yache local voice pipeline (TTS/STT/wake word).',
   register(ctx) {
     ctx.i18n?.register?.(LOCALES);
-    // Feed the file log pipe + catch everything that escapes React (see dbg).
+    // Feed the file log pipe + catch this plugin's own errors that escape React (see dbg).
     _api = ctx;
     hookGlobalErrorNet();
     dbg('panel mounted');

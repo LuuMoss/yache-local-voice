@@ -9,9 +9,14 @@ One plugin, one full local voice pipeline for Hermes Desktop:
 | **Wake word** | The host's **official built-in** sherpa-onnx KWS engine (`wake_word.provider: sherpa`). This plugin does not replace it; its dashboard just exposes the official settings. Chinese wake phrases are currently **unsupported** — they need native pinyin tokenization in Hermes (upstream #110087 / #121650 / #124849); English phrases work with the stock engine today. |
 | **Read-aloud smarts** | Numbers, times and units are spoken in the sentence's own language: "Call me at 9:05" reads as natural English, "明天 8:03 开会" as natural Chinese. English text never leaks Chinese syllables. |
 
-Nothing is fetched behind your back: every download (the speech-to-text
-environment, a whisper model) happens only when you press a button in the
-panel. A missing engine returns control to the host with a clear
+Downloads are explicit. The speech-to-text environment, a whisper model,
+the TTS weights and the CUDA acceleration pack are fetched only when you
+press a button in the panel. The one automatic fetch happens at setup: if
+the bundled `libsndfile_x64.dll` is missing, the plugin retrieves it once
+from the official PyPI soundfile wheel — SHA-256-pinned, written only
+after verification — at plugin registration, and again in the worker
+right before first synthesis if that early fetch could not reach the
+network. A missing engine returns control to the host with a clear
 diagnostic instead of substituting something else.
 
 ## Installation
@@ -42,7 +47,7 @@ no command line required). The engines ship as Windows x64 binaries.
    through search. Toggle it on, then quit and reopen the app once more
    (same as step 4) so the panel comes alive.
 6. A new icon appears in the status bar — click it, then open the console.
-   Nothing is downloaded behind your back: press **Download model** on the
+   Everything else is downloaded on demand: press **Download model** on the
    TTS tab to fetch the Qwen3-TTS GGUF weights; NVIDIA users can install the
    CUDA acceleration pack (the GPU package in this repository's Releases,
    `yache-cuda-windows-x64.zip`, fetched on demand) from the same tab; the
@@ -127,13 +132,21 @@ Every binary Yache Voice runs on your machine is compiled from source
   transcription (the plugin's own scripts under `yache_engine/`, plus
   the user-provided engine runtimes described below). No arbitrary
   shell commands.
-- **Network**: two user-clicked fetches, nothing else. (1) The ASR
-  environment install, which downloads packages through the pip mirror
-  you already configured, with one automatic retry against pypi.org when
-  the mirror lacks one; (2) the STT model download, which pulls a
-  faster-whisper model from huggingface.co into the standard Hugging Face
-  cache (`HF_HOME`). Save/verify probes only use what is already cached,
-  and no runtime download happens on its own.
+- **Network**: one automatic setup fetch plus four user-clicked fetches,
+  nothing else. The automatic one runs at plugin registration — and is
+  retried in the worker right before first synthesis if the file is still
+  missing: `yache_engine/libsndfile_setup.py` downloads the official
+  `soundfile-0.14.0` win_amd64 wheel from PyPI (SHA-256-pinned; the DLL
+  is written only after verification) so the vendored soundfile stack has
+  its `libsndfile_x64.dll`. The user-clicked ones: (1) the TTS model
+  download (Qwen3-TTS GGUF weights from huggingface.co); (2) the CUDA
+  acceleration pack (this repository's Release asset, SHA-256 and byte
+  size pinned); (3) the ASR environment install, which downloads packages
+  through the pip mirror you already configured, with one automatic retry
+  against pypi.org when the mirror lacks one; (4) the STT model download,
+  which pulls a faster-whisper model from huggingface.co into the
+  standard Hugging Face cache (`HF_HOME`). Save/verify probes only use
+  what is already cached; no other runtime download happens on its own.
 - **GPU**: TTS synthesis loads a ~2 GB model into VRAM and releases it
   after every playback; a pre-flight free-VRAM gate automatically falls
   back to CPU when the chat model occupies the GPU.
@@ -167,8 +180,8 @@ working with no reinstall.
 **How to install it:** open the panel's speech-to-text section and press
 "安装 ASR 环境 / Install ASR environment". The section first states what is
 missing (no environment / environment without the engine / engine
-verified / an external interpreter in use), and the button is the only
-thing that touches the network. A full install runs four steps — wipe,
+verified / an external interpreter in use), and that button is the only
+thing in this section that touches the network. A full install runs four steps — wipe,
 create the environment, download packages, verify — and the panel follows
 them live from the same routes (`GET /stt/env/install/status` reports the
 current step, a step-based percentage and elapsed seconds), so what the
